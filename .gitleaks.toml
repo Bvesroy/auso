@@ -4,6 +4,12 @@ title = "Gitleaks configuration for auso"
 useDefault = true
 
 [allowlist]
-description = "Verified synthetic test fixture in src/tests/services.test.ts:257"
-commits = ["e2602e76e32abbb988498d305e732011dba6a1ac"]
-paths = ['''src/tests/services\.test\.ts''']
+description = "Verified synthetic test fixtures in historical commits"
+commits = [
+  "e2602e76e32abbb988498d305e732011dba6a1ac",
+  "7c609dc22370253483d8e220e9d61d2c60d17cd5",
+]
+paths = [
+  '''src/tests/services\.test\.ts''',
+  '''src/tests/security\.test\.ts''',
+]

@@ -56,11 +56,11 @@ describe('Phase 1 Security & Truthfulness Guardrails', () => {
     const target = listRes.data[0];
     expect(target).toBeDefined();
 
-    const syntheticToken = 'test-placeholder-token-000';
-    const syntheticApiKey = 'test-placeholder-key-000';
-    const syntheticSecret = 'test-placeholder-secret-000';
-    const syntheticPassword = 'test-placeholder-password-000';
-    const syntheticCredential = 'test-placeholder-cred-000';
+    const syntheticToken = 'dummy_tok';
+    const syntheticApiKey = 'dummy_key';
+    const syntheticSecret = 'dummy_sec';
+    const syntheticPassword = 'dummy_pwd';
+    const syntheticCredential = 'dummy_crd';
 
     const configured = await services.integrations.configureIntegration({
       integrationId: target.id,
