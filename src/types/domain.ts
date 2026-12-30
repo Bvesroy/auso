@@ -773,9 +773,30 @@ export interface AttributionRecord {
 export type ExperimentStatus =
   | 'draft'
   | 'running'
+  | 'insufficient_data'
   | 'paused'
   | 'concluded'
   | 'cancelled';
+
+export interface TwoProportionEvaluation {
+  n1: number;
+  n2: number;
+  conversions1: number;
+  conversions2: number;
+  p1: number;
+  p2: number;
+  absoluteEffect: number;
+  relativeEffect: number | null;
+  ci95Low: number;
+  ci95High: number;
+  zScore: number;
+  pValue: number;
+  mde: number;
+  power: number;
+  isStatisticallySignificant: boolean;
+  inconclusiveReason: string | null;
+  provenance: MetricProvenance;
+}
 
 export interface ExperimentVariantArm {
   id: EntityId;
@@ -796,6 +817,8 @@ export interface Experiment {
   arms: ExperimentVariantArm[];
   winningArmId: EntityId | null;
   confidenceLevel: number; // 0 - 1
+  evaluation?: TwoProportionEvaluation;
+  provenance?: MetricProvenance;
   status: ExperimentStatus;
   startedAt: IsoTimestamp;
   endedAt: IsoTimestamp | null;
@@ -814,6 +837,8 @@ export interface ExperimentResult {
   upliftPercent: number;
   isWinner: boolean;
   statisticalSignificance: number; // 0 - 1
+  evaluation?: TwoProportionEvaluation;
+  inconclusiveReason?: string | null;
   provenance: MetricProvenance;
   status: 'preliminary' | 'conclusive' | 'inconclusive';
   evaluatedAt: IsoTimestamp;
@@ -925,6 +950,8 @@ export type IntegrationProvider =
 export type IntegrationStatus =
   | 'connected'
   | 'disconnected'
+  | 'not_configured'
+  | 'configured'
   | 'degraded'
   | 'error'
   | 'simulated';

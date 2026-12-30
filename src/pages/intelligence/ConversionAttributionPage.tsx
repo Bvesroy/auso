@@ -84,6 +84,7 @@ export function ConversionAttributionPage() {
   const services = useServices();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [records, setRecords] = useState<AttributionRecord[]>([]);
   const [summary, setSummary] = useState<AttributionSummary | null>(null);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -105,6 +106,7 @@ export function ConversionAttributionPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [recRes, sumRes, repoRes, campRes] = await Promise.all([
         services.attribution.listRecords(),
@@ -112,6 +114,7 @@ export function ConversionAttributionPage() {
         services.repositories.list(),
         services.campaigns.list(),
       ]);
+      if (recRes.error) setError(recRes.error);
       setRecords(recRes.data);
       setSummary(sumRes.data);
       setRepositories(repoRes.data);
@@ -124,6 +127,8 @@ export function ConversionAttributionPage() {
       if (campRes.data.length > 0 && !builderCampaignId) {
         setBuilderCampaignId(campRes.data[0].id);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load attribution data');
     } finally {
       setLoading(false);
     }
@@ -342,6 +347,17 @@ export function ConversionAttributionPage() {
         description="Distinguish verified UTM direct attribution from inferred cohort signals and unmeasurable dark-social traffic."
         badge={<ProvenanceBadge provenance={summary?.provenance ?? 'estimated'} />}
       />
+
+      {error && (
+        <Card className="border-[var(--status-danger)]/40">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

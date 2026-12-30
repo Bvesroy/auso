@@ -1,44 +1,161 @@
+import { type ComponentType, Suspense, lazy } from 'react';
 import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
 import { AppShell } from '@/components/layout/AppShell';
 import { AppProvider } from '@/context/AppContext';
 import { ServicesProvider } from '@/context/ServicesContext';
-import { ActivityCentrePage, OverviewPage } from '@/pages/command';
-import {
-  GitHubProjectsPage,
-  ProjectIntelligencePage,
-  RepositoryDiscoveryPage,
-} from '@/pages/projects';
-import {
-  AudienceIntelligencePage,
-  CampaignsPage,
-  CommunityIntelligencePage,
-  ContentInventoryPage,
-} from '@/pages/strategy';
-import {
-  AssetLibraryPage,
-  BrandIdentityPage,
-  ContentStudioPage,
-  CreativeStudioPage,
-  GoogleStitchPage,
-} from '@/pages/creative';
-import {
-  PlatformAccountsPage,
-  PublishedPostsPage,
-  PublishingCalendarPage,
-} from '@/pages/publishing';
-import {
-  AnalyticsPage,
-  ConversionAttributionPage,
-  ExperimentsPage,
-  LearningEnginePage,
-  ReportsPage,
-} from '@/pages/intelligence';
-import {
-  AgentCentrePage,
-  AutomationLogsPage,
-  WorkflowMonitorPage,
-} from '@/pages/automation';
-import { IntegrationsPage, SettingsPage } from '@/pages/system';
+
+/** Wraps a named-export page module for route-level React.lazy splitting. */
+function lazyPage<
+  T extends Record<string, ComponentType<object>>,
+  K extends keyof T,
+>(loader: () => Promise<T>, name: K) {
+  return lazy(() => loader().then((m) => ({ default: m[name] })));
+}
+
+// Command Centre
+const OverviewPage = lazyPage(
+  () => import('@/pages/command/OverviewPage'),
+  'OverviewPage',
+);
+const ActivityCentrePage = lazyPage(
+  () => import('@/pages/command/ActivityCentrePage'),
+  'ActivityCentrePage',
+);
+
+// Project Intelligence
+const GitHubProjectsPage = lazyPage(
+  () => import('@/pages/projects/GitHubProjectsPage'),
+  'GitHubProjectsPage',
+);
+const RepositoryDiscoveryPage = lazyPage(
+  () => import('@/pages/projects/RepositoryDiscoveryPage'),
+  'RepositoryDiscoveryPage',
+);
+const ProjectIntelligencePage = lazyPage(
+  () => import('@/pages/projects/ProjectIntelligencePage'),
+  'ProjectIntelligencePage',
+);
+
+// Strategy & Research
+const CampaignsPage = lazyPage(
+  () => import('@/pages/strategy/CampaignsPage'),
+  'CampaignsPage',
+);
+const AudienceIntelligencePage = lazyPage(
+  () => import('@/pages/strategy/AudienceIntelligencePage'),
+  'AudienceIntelligencePage',
+);
+const CommunityIntelligencePage = lazyPage(
+  () => import('@/pages/strategy/CommunityIntelligencePage'),
+  'CommunityIntelligencePage',
+);
+const ContentInventoryPage = lazyPage(
+  () => import('@/pages/strategy/ContentInventoryPage'),
+  'ContentInventoryPage',
+);
+
+// Creative Production
+const ContentStudioPage = lazyPage(
+  () => import('@/pages/creative/ContentStudioPage'),
+  'ContentStudioPage',
+);
+const CreativeStudioPage = lazyPage(
+  () => import('@/pages/creative/CreativeStudioPage'),
+  'CreativeStudioPage',
+);
+const GoogleStitchPage = lazyPage(
+  () => import('@/pages/creative/GoogleStitchPage'),
+  'GoogleStitchPage',
+);
+const BrandIdentityPage = lazyPage(
+  () => import('@/pages/creative/BrandIdentityPage'),
+  'BrandIdentityPage',
+);
+const AssetLibraryPage = lazyPage(
+  () => import('@/pages/creative/AssetLibraryPage'),
+  'AssetLibraryPage',
+);
+
+// Publishing
+const PublishingCalendarPage = lazyPage(
+  () => import('@/pages/publishing/PublishingCalendarPage'),
+  'PublishingCalendarPage',
+);
+const PublishedPostsPage = lazyPage(
+  () => import('@/pages/publishing/PublishedPostsPage'),
+  'PublishedPostsPage',
+);
+const PlatformAccountsPage = lazyPage(
+  () => import('@/pages/publishing/PlatformAccountsPage'),
+  'PlatformAccountsPage',
+);
+
+// Intelligence & Performance
+const AnalyticsPage = lazyPage(
+  () => import('@/pages/intelligence/AnalyticsPage'),
+  'AnalyticsPage',
+);
+const ConversionAttributionPage = lazyPage(
+  () => import('@/pages/intelligence/ConversionAttributionPage'),
+  'ConversionAttributionPage',
+);
+const ExperimentsPage = lazyPage(
+  () => import('@/pages/intelligence/ExperimentsPage'),
+  'ExperimentsPage',
+);
+const LearningEnginePage = lazyPage(
+  () => import('@/pages/intelligence/LearningEnginePage'),
+  'LearningEnginePage',
+);
+const ReportsPage = lazyPage(
+  () => import('@/pages/intelligence/ReportsPage'),
+  'ReportsPage',
+);
+
+// Automation
+const AgentCentrePage = lazyPage(
+  () => import('@/pages/automation/AgentCentrePage'),
+  'AgentCentrePage',
+);
+const WorkflowMonitorPage = lazyPage(
+  () => import('@/pages/automation/WorkflowMonitorPage'),
+  'WorkflowMonitorPage',
+);
+const AutomationLogsPage = lazyPage(
+  () => import('@/pages/automation/AutomationLogsPage'),
+  'AutomationLogsPage',
+);
+
+// System
+const IntegrationsPage = lazyPage(
+  () => import('@/pages/system/IntegrationsPage'),
+  'IntegrationsPage',
+);
+const SettingsPage = lazyPage(
+  () => import('@/pages/system/SettingsPage'),
+  'SettingsPage',
+);
+
+function RouteLoadingFallback() {
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      aria-label="Loading view"
+      className="flex min-h-[50vh] items-center justify-center"
+    >
+      <div className="flex items-center gap-3 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-5 py-3 shadow-sm">
+        <span
+          aria-hidden="true"
+          className="h-4 w-4 animate-spin rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent-primary)]"
+        />
+        <span className="text-sm font-medium text-[var(--text-secondary)]">
+          Loading module...
+        </span>
+      </div>
+    </div>
+  );
+}
 
 function NotFoundPage() {
   return (
@@ -67,56 +184,58 @@ function NotFoundPage() {
 
 export function AppRoutes() {
   return (
-    <Routes>
-      <Route element={<AppShell />}>
-        {/* Command Centre */}
-        <Route path="/" element={<OverviewPage />} />
-        <Route path="/overview" element={<OverviewPage />} />
-        <Route path="/activity" element={<ActivityCentrePage />} />
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <Routes>
+        <Route element={<AppShell />}>
+          {/* Command Centre */}
+          <Route path="/" element={<OverviewPage />} />
+          <Route path="/overview" element={<OverviewPage />} />
+          <Route path="/activity" element={<ActivityCentrePage />} />
 
-        {/* Project Intelligence */}
-        <Route path="/projects" element={<GitHubProjectsPage />} />
-        <Route path="/discovery" element={<RepositoryDiscoveryPage />} />
-        <Route path="/intelligence" element={<ProjectIntelligencePage />} />
+          {/* Project Intelligence */}
+          <Route path="/projects" element={<GitHubProjectsPage />} />
+          <Route path="/discovery" element={<RepositoryDiscoveryPage />} />
+          <Route path="/intelligence" element={<ProjectIntelligencePage />} />
 
-        {/* Strategy & Research */}
-        <Route path="/campaigns" element={<CampaignsPage />} />
-        <Route path="/audiences" element={<AudienceIntelligencePage />} />
-        <Route path="/community" element={<CommunityIntelligencePage />} />
-        <Route path="/inventory" element={<ContentInventoryPage />} />
+          {/* Strategy & Research */}
+          <Route path="/campaigns" element={<CampaignsPage />} />
+          <Route path="/audiences" element={<AudienceIntelligencePage />} />
+          <Route path="/community" element={<CommunityIntelligencePage />} />
+          <Route path="/inventory" element={<ContentInventoryPage />} />
 
-        {/* Creative Production */}
-        <Route path="/content-studio" element={<ContentStudioPage />} />
-        <Route path="/creative-studio" element={<CreativeStudioPage />} />
-        <Route path="/stitch" element={<GoogleStitchPage />} />
-        <Route path="/brand" element={<BrandIdentityPage />} />
-        <Route path="/assets" element={<AssetLibraryPage />} />
+          {/* Creative Production */}
+          <Route path="/content-studio" element={<ContentStudioPage />} />
+          <Route path="/creative-studio" element={<CreativeStudioPage />} />
+          <Route path="/stitch" element={<GoogleStitchPage />} />
+          <Route path="/brand" element={<BrandIdentityPage />} />
+          <Route path="/assets" element={<AssetLibraryPage />} />
 
-        {/* Publishing */}
-        <Route path="/calendar" element={<PublishingCalendarPage />} />
-        <Route path="/published" element={<PublishedPostsPage />} />
-        <Route path="/accounts" element={<PlatformAccountsPage />} />
+          {/* Publishing */}
+          <Route path="/calendar" element={<PublishingCalendarPage />} />
+          <Route path="/published" element={<PublishedPostsPage />} />
+          <Route path="/accounts" element={<PlatformAccountsPage />} />
 
-        {/* Intelligence & Performance */}
-        <Route path="/analytics" element={<AnalyticsPage />} />
-        <Route path="/attribution" element={<ConversionAttributionPage />} />
-        <Route path="/experiments" element={<ExperimentsPage />} />
-        <Route path="/learning" element={<LearningEnginePage />} />
-        <Route path="/reports" element={<ReportsPage />} />
+          {/* Intelligence & Performance */}
+          <Route path="/analytics" element={<AnalyticsPage />} />
+          <Route path="/attribution" element={<ConversionAttributionPage />} />
+          <Route path="/experiments" element={<ExperimentsPage />} />
+          <Route path="/learning" element={<LearningEnginePage />} />
+          <Route path="/reports" element={<ReportsPage />} />
 
-        {/* Automation */}
-        <Route path="/agents" element={<AgentCentrePage />} />
-        <Route path="/workflows" element={<WorkflowMonitorPage />} />
-        <Route path="/logs" element={<AutomationLogsPage />} />
+          {/* Automation */}
+          <Route path="/agents" element={<AgentCentrePage />} />
+          <Route path="/workflows" element={<WorkflowMonitorPage />} />
+          <Route path="/logs" element={<AutomationLogsPage />} />
 
-        {/* System */}
-        <Route path="/integrations" element={<IntegrationsPage />} />
-        <Route path="/settings" element={<SettingsPage />} />
+          {/* System */}
+          <Route path="/integrations" element={<IntegrationsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
 
-        {/* Fallback */}
-        <Route path="*" element={<NotFoundPage />} />
-      </Route>
-    </Routes>
+          {/* Fallback */}
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </Suspense>
   );
 }
 

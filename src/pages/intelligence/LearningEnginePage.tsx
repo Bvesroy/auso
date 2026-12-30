@@ -75,6 +75,7 @@ export function LearningEnginePage() {
   const services = useServices();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [records, setRecords] = useState<LearningRecord[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -85,6 +86,7 @@ export function LearningEnginePage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [recRes, campRes, repoRes, expRes, agentRes] = await Promise.all([
         services.learning.listRecords({ platform: platformFilter }),
@@ -93,11 +95,14 @@ export function LearningEnginePage() {
         services.experiments.list(),
         services.agents.listAgents(),
       ]);
+      if (recRes.error) setError(recRes.error);
       setRecords(recRes.data);
       setCampaigns(campRes.data);
       setRepositories(repoRes.data);
       setExperiments(expRes.data);
       setAgents(agentRes.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load learning records');
     } finally {
       setLoading(false);
     }
@@ -191,6 +196,17 @@ export function LearningEnginePage() {
           />
         }
       />
+
+      {error && (
+        <Card className="border-[var(--status-danger)]/40">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Top KPIs */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

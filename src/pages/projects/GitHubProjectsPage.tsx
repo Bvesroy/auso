@@ -215,7 +215,9 @@ export function GitHubProjectsPage() {
     async (repo: Repository, enabled: boolean) => {
       try {
         const res = await services.repositories.togglePromotion(repo.id, enabled);
-        if (!res.error) {
+        if (res.error) {
+          setError(res.error);
+        } else {
           setRepositories((prev) =>
             prev.map((item) => (item.id === repo.id ? res.data : item)),
           );

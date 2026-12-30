@@ -162,6 +162,7 @@ export function PublishingCalendarPage() {
   const services = useServices();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<CalendarViewMode>('weekly');
   const [anchorDate, setAnchorDate] = useState<string>('2026-12-30');
 
@@ -206,6 +207,7 @@ export function PublishingCalendarPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [
         schedRes,
@@ -225,6 +227,7 @@ export function PublishingCalendarPage() {
         services.settings.getSettings(),
       ]);
 
+      if (schedRes.error) setError(schedRes.error);
       setScheduledPosts(schedRes.data);
       setContentItems(itemsRes.data);
       setRepositories(reposRes.data);
@@ -250,6 +253,8 @@ export function PublishingCalendarPage() {
       if (itemsRes.data.length > 0 && !formContentItemId) {
         setFormContentItemId(itemsRes.data[0].id);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load publishing calendar');
     } finally {
       setLoading(false);
     }
@@ -512,6 +517,17 @@ export function PublishingCalendarPage() {
           </>
         }
       />
+
+      {error && (
+        <Card className="border-[var(--status-danger)]/40">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {scheduleBanner && (
         <div

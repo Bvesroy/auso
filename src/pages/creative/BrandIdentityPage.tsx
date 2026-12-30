@@ -65,24 +65,31 @@ export function BrandIdentityPage() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
   // Editable draft state
   const [draft, setDraft] = useState<BrandIdentity | null>(null);
 
   const loadBrands = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [masterRes, projRes, repoRes] = await Promise.all([
         services.brand.getMasterIdentity(),
         services.brand.listProjectIdentities(),
         services.repositories.list(),
       ]);
-      setMaster(masterRes.data);
-      setProjectIdentities(projRes.data);
-      setRepositories(repoRes.data);
+      if (masterRes.error) setError(masterRes.error);
+      else setMaster(masterRes.data);
+      if (projRes.error) setError((prev) => prev ?? projRes.error ?? null);
+      else setProjectIdentities(projRes.data);
+      if (repoRes.error) setError((prev) => prev ?? repoRes.error ?? null);
+      else setRepositories(repoRes.data);
       if (projRes.data[0]) {
         setSelectedProjectIdentityId((prev) => prev || projRes.data[0].id);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load brand identities.');
     } finally {
       setLoading(false);
     }
@@ -112,6 +119,7 @@ export function BrandIdentityPage() {
     if (!draft) return;
     setSaving(true);
     setSavedNotice(null);
+    setError(null);
     try {
       const updates = {
         name: draft.name,
@@ -124,14 +132,24 @@ export function BrandIdentityPage() {
       };
       if (draft.scope === 'master') {
         const res = await services.brand.updateMasterIdentity(updates);
+        if (res.error) {
+          setError(res.error);
+          return;
+        }
         setMaster(res.data);
       } else {
         const res = await services.brand.updateProjectIdentity(draft.id, updates);
+        if (res.error) {
+          setError(res.error);
+          return;
+        }
         setProjectIdentities((prev) =>
           prev.map((item) => (item.id === res.data.id ? res.data : item)),
         );
       }
       setSavedNotice(`Saved ${draft.name} at ${new Date().toLocaleTimeString()}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save brand identity.');
     } finally {
       setSaving(false);
     }
@@ -172,6 +190,18 @@ export function BrandIdentityPage() {
           </div>
         }
       />
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[var(--status-danger)]"
+        >
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadBrands()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {savedNotice && (
         <div className="flex items-center gap-2 rounded-lg border border-[var(--status-success)]/35 bg-[var(--status-success)]/10 px-4 py-2 text-xs text-[var(--status-success)]">

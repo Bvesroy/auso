@@ -42,6 +42,7 @@ import type {
   ScheduledPost,
   SocialAnalytics,
   StitchBrief,
+  TwoProportionEvaluation,
   UtmLink,
 } from '../types/domain';
 import type {
@@ -179,25 +180,164 @@ function buildSimulatedSvg(title: string, platform: Platform): string {
 </svg>`;
 }
 
+function redactSensitiveText(text: string): string {
+  return text
+    .replace(/\b(ghp_[A-Za-z0-9_]+|sk-[A-Za-z0-9_-]+|xox[baprs]-[A-Za-z0-9-]+)\b/g, '[REDACTED_IN_PHASE_1]')
+    .replace(/(token|api[_-]?key|secret|password|bearer)\s*[:=]\s*[^\s,;]+/gi, '$1=[REDACTED_IN_PHASE_1]');
+}
+
 function stripSensitiveKeys(
   config: Record<string, string | boolean | number>,
 ): Record<string, string | boolean | number> {
   const sanitized: Record<string, string | boolean | number> = {};
   for (const [k, v] of Object.entries(config)) {
     const lower = k.toLowerCase();
-    if (
+    const isSensitiveKey =
       lower.includes('token') ||
       lower.includes('secret') ||
       lower.includes('password') ||
       lower.includes('apikey') ||
-      lower.includes('api_key')
-    ) {
+      lower.includes('api_key') ||
+      lower.includes('credential') ||
+      lower.includes('private_key') ||
+      lower.includes('privatekey') ||
+      lower.includes('auth') ||
+      lower.includes('bearer');
+    const isSensitiveValue =
+      typeof v === 'string' &&
+      /^(ghp_|gho_|sk-|xox[baprs]-|Bearer\s+)/i.test(v.trim());
+    if (isSensitiveKey || isSensitiveValue) {
       sanitized[k] = '[REDACTED_IN_PHASE_1]';
     } else {
       sanitized[k] = v;
     }
   }
   return sanitized;
+}
+
+const Z_ALPHA_95 = 1.959963984540054;
+const Z_BETA_80 = 0.8416212335729143;
+
+function erfApprox(x: number): number {
+  const sign = x < 0 ? -1 : 1;
+  const ax = Math.abs(x);
+  const t = 1 / (1 + 0.3275911 * ax);
+  const y =
+    1 -
+    (((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t +
+      0.254829592) *
+      t) *
+      Math.exp(-ax * ax);
+  return sign * y;
+}
+
+function normalCdf(z: number): number {
+  return 0.5 * (1 + erfApprox(z / Math.SQRT2));
+}
+
+export interface TwoProportionInput {
+  n1: number;
+  conversions1: number;
+  n2: number;
+  conversions2: number;
+}
+
+export function evaluateTwoProportionExperiment(
+  input: TwoProportionInput,
+): TwoProportionEvaluation {
+  const n1 = Math.max(0, Math.floor(input.n1));
+  const n2 = Math.max(0, Math.floor(input.n2));
+  const c1 = Math.max(0, Math.min(n1, Math.floor(input.conversions1)));
+  const c2 = Math.max(0, Math.min(n2, Math.floor(input.conversions2)));
+
+  if (n1 === 0 || n2 === 0) {
+    return {
+      n1,
+      n2,
+      conversions1: c1,
+      conversions2: c2,
+      p1: 0,
+      p2: 0,
+      absoluteEffect: 0,
+      relativeEffect: null,
+      ci95Low: 0,
+      ci95High: 0,
+      zScore: 0,
+      pValue: 1,
+      mde: 1,
+      power: 0,
+      isStatisticallySignificant: false,
+      inconclusiveReason: 'Insufficient sample size: both arms require observations.',
+      provenance: 'demo',
+    };
+  }
+
+  const p1 = c1 / n1;
+  const p2 = c2 / n2;
+  const absoluteEffect = p2 - p1;
+  const relativeEffect = p1 > 0 ? (p2 - p1) / p1 : null;
+
+  const seUnpooled = Math.sqrt((p1 * (1 - p1)) / n1 + (p2 * (1 - p2)) / n2);
+  const ci95Low = absoluteEffect - Z_ALPHA_95 * seUnpooled;
+  const ci95High = absoluteEffect + Z_ALPHA_95 * seUnpooled;
+
+  const pPool = (c1 + c2) / (n1 + n2);
+  const sePooled = Math.sqrt(pPool * (1 - pPool) * (1 / n1 + 1 / n2));
+  const zScore = sePooled > 0 ? absoluteEffect / sePooled : 0;
+  const pValue = sePooled > 0 ? Math.min(1, Math.max(0, 2 * (1 - normalCdf(Math.abs(zScore))))) : 1;
+
+  const baseline = p1 > 0 ? p1 : pPool;
+  const seBase = Math.sqrt(baseline * (1 - baseline) * (1 / n1 + 1 / n2));
+  const mde = seBase > 0 ? Math.min(1, (Z_ALPHA_95 + Z_BETA_80) * seBase) : 1;
+
+  const power =
+    seUnpooled > 0 && Math.abs(absoluteEffect) > 0
+      ? Math.min(
+          1,
+          Math.max(
+            0,
+            1 -
+              normalCdf(Z_ALPHA_95 - Math.abs(absoluteEffect) / seUnpooled) +
+              normalCdf(-Z_ALPHA_95 - Math.abs(absoluteEffect) / seUnpooled),
+          ),
+        )
+      : 0;
+
+  const minExpected = Math.min(
+    n1 * pPool,
+    n1 * (1 - pPool),
+    n2 * pPool,
+    n2 * (1 - pPool),
+  );
+  const hasSufficientSample = n1 >= 30 && n2 >= 30 && minExpected >= 5;
+  const isStatisticallySignificant = hasSufficientSample && pValue < 0.05;
+
+  let inconclusiveReason: string | null = null;
+  if (!hasSufficientSample) {
+    inconclusiveReason = `Insufficient sample size for reliable normal approximation (n1=${n1}, n2=${n2}, min expected cell=${minExpected.toFixed(1)} < 5).`;
+  } else if (pValue >= 0.05) {
+    inconclusiveReason = `Not statistically significant at alpha=0.05 (p=${pValue.toFixed(4)} >= 0.05).`;
+  }
+
+  return {
+    n1,
+    n2,
+    conversions1: c1,
+    conversions2: c2,
+    p1: Number(p1.toFixed(6)),
+    p2: Number(p2.toFixed(6)),
+    absoluteEffect: Number(absoluteEffect.toFixed(6)),
+    relativeEffect: relativeEffect !== null ? Number(relativeEffect.toFixed(6)) : null,
+    ci95Low: Number(ci95Low.toFixed(6)),
+    ci95High: Number(ci95High.toFixed(6)),
+    zScore: Number(zScore.toFixed(4)),
+    pValue: Number(pValue.toFixed(6)),
+    mde: Number(mde.toFixed(6)),
+    power: Number(power.toFixed(4)),
+    isStatisticallySignificant,
+    inconclusiveReason,
+    provenance: 'demo',
+  };
 }
 
 export function createMockServicesFromState(initialState: MockStoreState): AusoServices {
@@ -428,6 +568,40 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async create(input: CreateCampaignInput) {
+      if (!input.repositoryId?.trim()) {
+        return errorResponse(store.campaigns[0], 'repositoryId is required.');
+      }
+      const repoExists = store.repositories.some((r) => r.id === input.repositoryId);
+      if (!repoExists) {
+        return errorResponse(
+          store.campaigns[0],
+          `Repository ${input.repositoryId} not found`,
+        );
+      }
+      if (!input.name?.trim() || !input.objective?.trim()) {
+        return errorResponse(
+          store.campaigns[0],
+          'Campaign name and objective are required.',
+        );
+      }
+      if (!input.targetPlatforms || input.targetPlatforms.length === 0) {
+        return errorResponse(
+          store.campaigns[0],
+          'At least one target platform is required.',
+        );
+      }
+      if (!Number.isFinite(input.budgetedPostCount) || input.budgetedPostCount < 1) {
+        return errorResponse(
+          store.campaigns[0],
+          'budgetedPostCount must be at least 1.',
+        );
+      }
+      if (!input.startDate || Number.isNaN(Date.parse(input.startDate))) {
+        return errorResponse(
+          store.campaigns[0],
+          'Valid startDate ISO timestamp is required.',
+        );
+      }
       const timestamp = nowIso();
       const slug = input.name
         .toLowerCase()
@@ -436,8 +610,8 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
       const created: Campaign = {
         id: createId('camp'),
         repositoryId: input.repositoryId,
-        name: input.name,
-        objective: input.objective,
+        name: input.name.trim(),
+        objective: input.objective.trim(),
         category: input.category,
         origin: input.origin,
         triggerEventId: input.triggerEventId ?? null,
@@ -455,6 +629,13 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
         updatedAt: timestamp,
       };
       store.campaigns.unshift(created);
+      const profileIdx = store.projectProfiles.findIndex(
+        (p) => p.repositoryId === input.repositoryId,
+      );
+      if (profileIdx !== -1) {
+        store.projectProfiles[profileIdx].campaignHistoryIds.unshift(created.id);
+        store.projectProfiles[profileIdx].updatedAt = timestamp;
+      }
       return okResponse(created, 'demo');
     },
 
@@ -462,6 +643,18 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
       const idx = store.campaigns.findIndex((c) => c.id === campaignId);
       if (idx === -1) {
         return errorResponse(store.campaigns[0], `Campaign ${campaignId} not found`);
+      }
+      if (updates.name !== undefined && !updates.name.trim()) {
+        return errorResponse(store.campaigns[idx], 'Campaign name cannot be empty.');
+      }
+      if (
+        updates.budgetedPostCount !== undefined &&
+        (!Number.isFinite(updates.budgetedPostCount) || updates.budgetedPostCount < 1)
+      ) {
+        return errorResponse(
+          store.campaigns[idx],
+          'budgetedPostCount must be at least 1.',
+        );
       }
       const updated: Campaign = {
         ...store.campaigns[idx],
@@ -521,6 +714,27 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async createIdea(input: CreateContentIdeaInput) {
+      if (!input.repositoryId?.trim()) {
+        return errorResponse(store.contentIdeas[0], 'repositoryId is required.');
+      }
+      if (!store.repositories.some((r) => r.id === input.repositoryId)) {
+        return errorResponse(
+          store.contentIdeas[0],
+          `Repository ${input.repositoryId} not found`,
+        );
+      }
+      if (!input.title?.trim() || !input.angle?.trim() || !input.hookHypothesis?.trim()) {
+        return errorResponse(
+          store.contentIdeas[0],
+          'title, angle, and hookHypothesis are required.',
+        );
+      }
+      if (!input.targetPlatforms || input.targetPlatforms.length === 0) {
+        return errorResponse(
+          store.contentIdeas[0],
+          'At least one target platform is required.',
+        );
+      }
       const dupCheck = await content.checkDuplicates({
         repositoryId: input.repositoryId,
         title: input.title,
@@ -666,6 +880,24 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async createBatch(input: CreateCreativeBatchInput) {
+      if (!input.repositoryId?.trim() || !input.campaignId?.trim()) {
+        return errorResponse(
+          store.creativeBatches[0],
+          'repositoryId and campaignId are required.',
+        );
+      }
+      if (!input.name?.trim() || !input.briefSummary?.trim()) {
+        return errorResponse(
+          store.creativeBatches[0],
+          'Batch name and briefSummary are required.',
+        );
+      }
+      if (!input.targetPlatforms || input.targetPlatforms.length === 0) {
+        return errorResponse(
+          store.creativeBatches[0],
+          'At least one target platform is required.',
+        );
+      }
       const timestamp = nowIso();
       const batchId = createId('batch');
       const assetIds: EntityId[] = [];
@@ -813,6 +1045,24 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async createBrief(input: CreateStitchBriefInput) {
+      if (!input.repositoryId?.trim() || !input.campaignId?.trim()) {
+        return errorResponse(
+          store.stitchBriefs[0],
+          'repositoryId and campaignId are required.',
+        );
+      }
+      if (!input.title?.trim() || !input.creativeDirection?.trim()) {
+        return errorResponse(
+          store.stitchBriefs[0],
+          'title and creativeDirection are required.',
+        );
+      }
+      if (!input.targetPlatforms?.length || !input.assetTypes?.length) {
+        return errorResponse(
+          store.stitchBriefs[0],
+          'targetPlatforms and assetTypes must be non-empty.',
+        );
+      }
       const timestamp = nowIso();
       const created: StitchBrief = {
         id: createId('stitch_brief'),
@@ -820,8 +1070,8 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
         campaignId: input.campaignId,
         contentItemId: input.contentItemId ?? null,
         brandIdentityId: input.brandIdentityId ?? null,
-        title: input.title,
-        creativeDirection: input.creativeDirection,
+        title: input.title.trim(),
+        creativeDirection: input.creativeDirection.trim(),
         targetPlatforms: [...input.targetPlatforms],
         assetTypes: [...input.assetTypes],
         status: 'submitted',
@@ -831,7 +1081,7 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
       store.stitchBriefs.unshift(created);
       store.integrationLogs.unshift({
         id: createId('ilog'),
-        integrationId: 'int_google_stitch',
+        integrationId: 'int-stitch',
         provider: 'google_stitch',
         level: 'info',
         message: `[Simulated] Submitted Stitch brief "${created.title}"`,
@@ -901,7 +1151,7 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
       };
       store.integrationLogs.unshift({
         id: createId('ilog'),
-        integrationId: 'int_google_stitch',
+        integrationId: 'int-stitch',
         provider: 'google_stitch',
         level: 'info',
         message: `[Simulated] Generated ${generated.length} Stitch concept(s) for brief "${brief.title}"`,
@@ -1011,7 +1261,7 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
       };
       store.integrationLogs.unshift({
         id: createId('ilog'),
-        integrationId: 'int_google_stitch',
+        integrationId: 'int-stitch',
         provider: 'google_stitch',
         level: 'info',
         message: `[Simulated] Applied Stitch revision #${nextRevNum} to "${asset.title}"`,
@@ -1342,9 +1592,16 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async connectAccount(input: ConnectAccountInput) {
+      if (!input.handle?.trim()) {
+        return errorResponse(
+          store.publishingAccounts[0],
+          'Account handle is required.',
+        );
+      }
       const timestamp = nowIso();
+      const handle = input.handle.trim();
       const existingIdx = store.publishingAccounts.findIndex(
-        (a) => a.platform === input.platform && a.handle === input.handle,
+        (a) => a.platform === input.platform && a.handle === handle,
       );
       if (existingIdx !== -1) {
         const updated: PublishingAccount = {
@@ -1423,6 +1680,24 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async schedulePost(input: SchedulePostInput) {
+      if (
+        !input.repositoryId?.trim() ||
+        !input.campaignId?.trim() ||
+        !input.contentItemId?.trim() ||
+        !input.variantId?.trim() ||
+        !input.accountId?.trim()
+      ) {
+        return errorResponse(
+          store.scheduledPosts[0],
+          'repositoryId, campaignId, contentItemId, variantId, and accountId are required.',
+        );
+      }
+      if (!input.scheduledFor || Number.isNaN(Date.parse(input.scheduledFor))) {
+        return errorResponse(
+          store.scheduledPosts[0],
+          'Valid scheduledFor ISO timestamp is required.',
+        );
+      }
       const timestamp = nowIso();
       const policy = store.publishingPolicy;
       const requiresApprovalByPolicy =
@@ -1455,6 +1730,11 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
         updatedAt: timestamp,
       };
       store.scheduledPosts.unshift(created);
+      const itemIdx = store.contentItems.findIndex((i) => i.id === input.contentItemId);
+      if (itemIdx !== -1 && store.contentItems[itemIdx].status === 'ready') {
+        store.contentItems[itemIdx].status = 'scheduled';
+        store.contentItems[itemIdx].updatedAt = timestamp;
+      }
       return okResponse(created, 'demo');
     },
 
@@ -1687,6 +1967,18 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async createUtmLink(input: CreateUtmLinkInput) {
+      if (!input.repositoryId?.trim() || !input.campaignId?.trim()) {
+        return errorResponse(
+          store.utmLinks[0],
+          'repositoryId and campaignId are required.',
+        );
+      }
+      if (!input.baseUrl?.trim() || !input.utmContent?.trim()) {
+        return errorResponse(
+          store.utmLinks[0],
+          'baseUrl and utmContent are required.',
+        );
+      }
       const campaign = store.campaigns.find((c) => c.id === input.campaignId);
       const utmSource = input.utmSource ?? input.platform;
       const utmMedium = input.utmMedium ?? 'social';
@@ -1770,62 +2062,186 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
   // --------------------------------------------------------------------------
   // 13. Experimentation Service
   // --------------------------------------------------------------------------
+  function getArmTotals(experiment: Experiment, armId: EntityId): { impressions: number; conversions: number } {
+    const results = store.experimentResults.filter(
+      (r) => r.experimentId === experiment.id && r.armId === armId,
+    );
+    if (results.length === 0) {
+      const arm = experiment.arms.find((a) => a.id === armId);
+      return { impressions: arm?.sampleSize ?? 0, conversions: 0 };
+    }
+    const impressions = results.reduce((sum, r) => sum + r.impressions, 0);
+    const conversions =
+      experiment.primaryMetric === 'engagement_rate'
+        ? results.reduce((sum, r) => sum + r.engagements, 0)
+        : results.reduce((sum, r) => sum + r.clicks, 0);
+    return { impressions, conversions };
+  }
+
+  function computeExperimentEvaluation(experiment: Experiment) {
+    const arm1 = experiment.arms[0];
+    const arm2 = experiment.arms[1];
+    if (!arm1 || !arm2) {
+      return evaluateTwoProportionExperiment({
+        n1: 0,
+        conversions1: 0,
+        n2: 0,
+        conversions2: 0,
+      });
+    }
+    const t1 = getArmTotals(experiment, arm1.id);
+    const t2 = getArmTotals(experiment, arm2.id);
+    return evaluateTwoProportionExperiment({
+      n1: t1.impressions,
+      conversions1: t1.conversions,
+      n2: t2.impressions,
+      conversions2: t2.conversions,
+    });
+  }
+
   const experiments: ExperimentService = {
     async list(filter?: ExperimentFilter) {
-      const results = store.experiments.filter((e) => {
-        if (filter?.repositoryId && e.repositoryId !== filter.repositoryId) return false;
-        if (filter?.campaignId && e.campaignId !== filter.campaignId) return false;
-        if (filter?.status && e.status !== filter.status) return false;
-        return true;
-      });
+      const results = store.experiments
+        .filter((e) => {
+          if (filter?.repositoryId && e.repositoryId !== filter.repositoryId) return false;
+          if (filter?.campaignId && e.campaignId !== filter.campaignId) return false;
+          if (filter?.status && e.status !== filter.status) return false;
+          return true;
+        })
+        .map((e) => ({
+          ...e,
+          provenance: 'demo' as const,
+          evaluation: computeExperimentEvaluation(e),
+        }));
       return okResponse(results, 'demo');
     },
 
     async getById(experimentId: EntityId) {
       const found = store.experiments.find((e) => e.id === experimentId) ?? null;
-      return okResponse(found, 'demo');
+      if (!found) {
+        return okResponse(null, 'demo');
+      }
+      return okResponse(
+        {
+          ...found,
+          provenance: 'demo' as const,
+          evaluation: computeExperimentEvaluation(found),
+        },
+        'demo',
+      );
+    },
+
+    async getResults(experimentId: EntityId) {
+      if (!experimentId?.trim()) {
+        return errorResponse<ExperimentResult[]>([], 'experimentId is required.');
+      }
+      const results = store.experimentResults.filter(
+        (r) => r.experimentId === experimentId,
+      );
+      return okResponse(results, 'demo');
+    },
+
+    async evaluate(experimentId: EntityId) {
+      const found = store.experiments.find((e) => e.id === experimentId);
+      if (!found) {
+        return errorResponse(null, `Experiment ${experimentId} not found`);
+      }
+      return okResponse(computeExperimentEvaluation(found), 'demo');
     },
 
     async create(input: CreateExperimentInput) {
+      if (!input.repositoryId?.trim() || !input.campaignId?.trim()) {
+        return errorResponse(
+          store.experiments[0],
+          'repositoryId and campaignId are required.',
+        );
+      }
+      if (!input.name?.trim() || !input.hypothesis?.trim()) {
+        return errorResponse(
+          store.experiments[0],
+          'Experiment name and falsifiable hypothesis are required.',
+        );
+      }
+      if (!input.arms || input.arms.length < 2) {
+        return errorResponse(
+          store.experiments[0],
+          'At least two experiment arms (control and variant) are required.',
+        );
+      }
+      if (input.arms.some((a) => !a.label?.trim())) {
+        return errorResponse(
+          store.experiments[0],
+          'Each experiment arm must have a non-empty label.',
+        );
+      }
       const timestamp = nowIso();
       const created: Experiment = {
         id: createId('exp'),
         repositoryId: input.repositoryId,
         campaignId: input.campaignId,
-        name: input.name,
-        hypothesis: input.hypothesis,
+        name: input.name.trim(),
+        hypothesis: input.hypothesis.trim(),
         variableTested: input.variableTested,
         primaryMetric: input.primaryMetric,
         arms: input.arms.map((arm) => ({
           id: createId('arm'),
-          label: arm.label,
-          description: arm.description,
+          label: arm.label.trim(),
+          description: arm.description.trim(),
           contentVariantId: arm.contentVariantId ?? null,
           sampleSize: 0,
         })),
         winningArmId: null,
         confidenceLevel: 0,
+        provenance: 'demo',
         status: 'running',
         startedAt: timestamp,
         endedAt: null,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
+      created.evaluation = computeExperimentEvaluation(created);
       store.experiments.unshift(created);
       return okResponse(created, 'demo');
     },
 
     async recordObservation(input: RecordObservationInput) {
-      const exp = store.experiments.find((e) => e.id === input.experimentId);
-      const arm = exp?.arms.find((a) => a.id === input.armId);
-      if (arm) {
-        arm.sampleSize += input.impressions;
+      const expIdx = store.experiments.findIndex((e) => e.id === input.experimentId);
+      if (expIdx === -1) {
+        return errorResponse(
+          store.experimentResults[0],
+          `Experiment ${input.experimentId} not found`,
+        );
       }
+      const exp = store.experiments[expIdx];
+      const arm = exp.arms.find((a) => a.id === input.armId);
+      if (!arm) {
+        return errorResponse(
+          store.experimentResults[0],
+          `Arm ${input.armId} not found in experiment ${input.experimentId}`,
+        );
+      }
+      if (!Number.isFinite(input.impressions) || input.impressions <= 0) {
+        return errorResponse(
+          store.experimentResults[0],
+          'impressions must be greater than 0.',
+        );
+      }
+      if (
+        !Number.isFinite(input.engagements) ||
+        input.engagements < 0 ||
+        !Number.isFinite(input.clicks) ||
+        input.clicks < 0 ||
+        input.clicks > input.impressions
+      ) {
+        return errorResponse(
+          store.experimentResults[0],
+          'engagements and clicks must be non-negative, and clicks cannot exceed impressions.',
+        );
+      }
+
+      arm.sampleSize += input.impressions;
       const timestamp = nowIso();
-      const conversionRate =
-        input.impressions > 0
-          ? Number(((input.clicks / input.impressions) * 100).toFixed(2))
-          : 0;
+      const conversionRate = Number(((input.clicks / input.impressions) * 100).toFixed(2));
       const result: ExperimentResult = {
         id: createId('expres'),
         experimentId: input.experimentId,
@@ -1836,15 +2252,40 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
         conversionRate,
         upliftPercent: 0,
         isWinner: false,
-        statisticalSignificance: input.impressions >= 500 ? 0.92 : 0.45,
-        provenance: 'estimated',
-        status: input.impressions >= 500 ? 'conclusive' : 'preliminary',
+        statisticalSignificance: 0,
+        provenance: 'demo',
+        status: 'preliminary',
         evaluatedAt: timestamp,
         createdAt: timestamp,
         updatedAt: timestamp,
       };
       store.experimentResults.push(result);
-      return okResponse(result, 'estimated');
+
+      const evaluation = computeExperimentEvaluation(exp);
+      const isInsufficient =
+        evaluation.inconclusiveReason?.startsWith('Insufficient') ?? false;
+      result.statisticalSignificance = Number((1 - evaluation.pValue).toFixed(4));
+      result.upliftPercent =
+        evaluation.relativeEffect !== null
+          ? Number((evaluation.relativeEffect * 100).toFixed(1))
+          : 0;
+      result.evaluation = evaluation;
+      result.inconclusiveReason = evaluation.inconclusiveReason;
+      result.status = evaluation.isStatisticallySignificant
+        ? 'conclusive'
+        : isInsufficient
+          ? 'inconclusive'
+          : 'preliminary';
+
+      exp.confidenceLevel = Number((1 - evaluation.pValue).toFixed(4));
+      exp.evaluation = evaluation;
+      exp.provenance = 'demo';
+      if (exp.status !== 'concluded' && exp.status !== 'cancelled') {
+        exp.status = isInsufficient ? 'insufficient_data' : 'running';
+      }
+      exp.updatedAt = timestamp;
+
+      return okResponse(result, 'demo');
     },
 
     async concludeExperiment(input: ConcludeExperimentInput) {
@@ -1855,11 +2296,49 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
           `Experiment ${input.experimentId} not found`,
         );
       }
+      const exp = store.experiments[idx];
+      const evaluation = computeExperimentEvaluation(exp);
       const timestamp = nowIso();
+      const isInsufficient =
+        evaluation.inconclusiveReason?.startsWith('Insufficient') ?? false;
+
+      if (!evaluation.isStatisticallySignificant) {
+        const updated: Experiment = {
+          ...exp,
+          winningArmId: null,
+          confidenceLevel: Number((1 - evaluation.pValue).toFixed(4)),
+          evaluation,
+          provenance: 'demo',
+          status: isInsufficient ? 'insufficient_data' : 'running',
+          endedAt: null,
+          updatedAt: timestamp,
+        };
+        store.experiments[idx] = updated;
+        return errorResponse(
+          updated,
+          evaluation.inconclusiveReason ??
+            'Cannot declare a winner: experiment has not reached statistical significance (p < 0.05).',
+          'demo',
+        );
+      }
+
+      const inferredWinnerId =
+        evaluation.absoluteEffect >= 0 ? exp.arms[1]?.id ?? null : exp.arms[0]?.id ?? null;
+      const winningArmId = input.winningArmId ?? inferredWinnerId;
+      if (winningArmId && !exp.arms.some((a) => a.id === winningArmId)) {
+        return errorResponse(
+          exp,
+          `Winning arm ${winningArmId} does not belong to experiment ${exp.id}`,
+          'demo',
+        );
+      }
+
       const updated: Experiment = {
-        ...store.experiments[idx],
-        winningArmId: input.winningArmId ?? store.experiments[idx].winningArmId,
-        confidenceLevel: Math.max(store.experiments[idx].confidenceLevel, 0.95),
+        ...exp,
+        winningArmId,
+        confidenceLevel: Number((1 - evaluation.pValue).toFixed(4)),
+        evaluation,
+        provenance: 'demo',
         status: 'concluded',
         endedAt: timestamp,
         updatedAt: timestamp,
@@ -1905,16 +2384,28 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
 
     async assignTask(input: AssignAgentTaskInput) {
       const agent = store.agents.find((a) => a.id === input.agentId);
+      if (!agent) {
+        return errorResponse(
+          store.agentTasks[0],
+          `Agent ${input.agentId} not found`,
+        );
+      }
+      if (!input.title?.trim() || !input.inputSummary?.trim()) {
+        return errorResponse(
+          store.agentTasks[0],
+          'Task title and inputSummary are required.',
+        );
+      }
       const timestamp = nowIso();
       const task: AgentTask = {
         id: createId('task'),
         agentId: input.agentId,
-        agentRole: agent?.role ?? 'central_orchestrator',
+        agentRole: agent.role,
         workflowExecutionId: input.workflowExecutionId ?? null,
         repositoryId: input.repositoryId ?? null,
         campaignId: input.campaignId ?? null,
-        title: input.title,
-        inputSummary: input.inputSummary,
+        title: input.title.trim(),
+        inputSummary: input.inputSummary.trim(),
         outputSummary: null,
         priority: input.priority ?? 'normal',
         status: 'queued',
@@ -1991,6 +2482,7 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
         );
       }
       const timestamp = nowIso();
+      // Phase 1 truth: integrations are always simulated and never falsely marked live 'connected'.
       const updated: Integration = {
         ...store.integrations[idx],
         endpointUrl:
@@ -1999,8 +2491,9 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
             : store.integrations[idx].endpointUrl,
         configSummary: stripSensitiveKeys(input.configSummary),
         isConfigured: true,
-        isSimulated: input.isSimulated ?? true,
+        isSimulated: true,
         status: 'simulated',
+        lastError: null,
         updatedAt: timestamp,
       };
       store.integrations[idx] = updated;
@@ -2009,7 +2502,9 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
         integrationId: updated.id,
         provider: updated.provider,
         level: 'info',
-        message: `[Simulated] Updated configuration for ${updated.displayName}`,
+        message: redactSensitiveText(
+          `[Simulated] Updated configuration for ${updated.displayName} (secrets redacted, not persisted)`,
+        ),
         durationMs: 18,
         timestamp,
       });
@@ -2038,19 +2533,31 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
         lastTestedAt: timestamp,
         updatedAt: timestamp,
       };
+      const isDegradedOrError =
+        integration.status === 'degraded' || integration.status === 'error';
+      const isDisconnected =
+        !integration.isConfigured ||
+        integration.status === 'disconnected' ||
+        integration.status === 'not_configured';
+      const success = !isDegradedOrError && !isDisconnected;
+      const message = isDisconnected
+        ? `Simulated check failed: ${integration.displayName} is not configured (Phase 1 mock adapter).`
+        : isDegradedOrError
+          ? `Simulated check reported ${integration.status}: ${integration.lastError ?? 'Adapter degraded'} (Phase 1 mock adapter).`
+          : `Simulated check passed for ${integration.displayName} (Phase 1 mock adapter — no external network call made).`;
       const result: IntegrationTestResult = {
         integrationId,
         provider: integration.provider,
-        success: true,
-        latencyMs: 38,
-        message: `Simulated check passed for ${integration.displayName} (Phase 1 mock adapter — no external network call made).`,
+        success,
+        latencyMs: success ? 38 : null,
+        message: redactSensitiveText(message),
         checkedAt: timestamp,
       };
       store.integrationLogs.unshift({
         id: createId('ilog'),
         integrationId,
         provider: integration.provider,
-        level: 'info',
+        level: success ? 'info' : 'warn',
         message: result.message,
         durationMs: 38,
         timestamp,
@@ -2195,6 +2702,39 @@ export function createMockServicesFromState(initialState: MockStoreState): AusoS
     },
 
     async updateSettings(updates: UpdateSystemSettingsInput) {
+      if (updates.workspaceName !== undefined && !updates.workspaceName.trim()) {
+        return errorResponse(
+          store.systemSettings,
+          'workspaceName cannot be empty.',
+        );
+      }
+      if (
+        updates.minQualityScoreThreshold !== undefined &&
+        (updates.minQualityScoreThreshold < 0 || updates.minQualityScoreThreshold > 100)
+      ) {
+        return errorResponse(
+          store.systemSettings,
+          'minQualityScoreThreshold must be between 0 and 100.',
+        );
+      }
+      if (
+        updates.maxConcurrentWorkflows !== undefined &&
+        updates.maxConcurrentWorkflows < 1
+      ) {
+        return errorResponse(
+          store.systemSettings,
+          'maxConcurrentWorkflows must be at least 1.',
+        );
+      }
+      if (
+        updates.githubAutoScanIntervalMinutes !== undefined &&
+        updates.githubAutoScanIntervalMinutes < 1
+      ) {
+        return errorResponse(
+          store.systemSettings,
+          'githubAutoScanIntervalMinutes must be at least 1.',
+        );
+      }
       store.systemSettings = {
         ...store.systemSettings,
         ...cloneData(updates),

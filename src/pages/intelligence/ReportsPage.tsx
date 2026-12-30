@@ -82,6 +82,7 @@ export function ReportsPage() {
   const [previewTab, setPreviewTab] = useState<string>('rendered');
   const [copiedType, setCopiedType] = useState<'json' | 'md' | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
@@ -96,6 +97,7 @@ export function ReportsPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const range = computeRange(timeRange);
       const filter = {
@@ -138,6 +140,7 @@ export function ReportsPage() {
         }),
       ]);
 
+      if (ovRes.error) setError(ovRes.error);
       setRepositories(repoRes.data);
       setCampaigns(campRes.data);
       setOverview(ovRes.data);
@@ -147,6 +150,8 @@ export function ReportsPage() {
       setPlatformComparison(compRes.data);
       setExperiments(expRes.data);
       setLearningRecords(learnRes.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load reports');
     } finally {
       setLoading(false);
     }
@@ -321,6 +326,17 @@ export function ReportsPage() {
           </div>
         }
       />
+
+      {error && (
+        <Card className="border-[var(--status-danger)]/40">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {/* Dimension Filters */}
       <Card className="p-4">

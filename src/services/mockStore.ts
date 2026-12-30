@@ -3,6 +3,22 @@
  *
  * Holds mutable in-memory state for Phase 1 simulated services.
  * Never persists secret tokens or credentials to localStorage.
+ *
+ * EXPLICIT PERSISTENCE BOUNDARIES (Phase 1):
+ * 1. React rerenders: Full `MockStoreState` (campaigns, experiments, integrations,
+ *    posts, logs, etc.) survives component rerenders while the singleton
+ *    `AusoServices` instance in `ServicesProvider` remains mounted.
+ * 2. Route changes: Full `MockStoreState` survives client-side SPA navigation
+ *    across routes because `ServicesProvider` wraps the router tree.
+ * 3. Browser refresh: ONLY non-secret `SafePersistedSettings` stored in
+ *    `window.localStorage` under `auso.phase1.systemSettings` survives a refresh.
+ *    All other in-memory mutations reset to `mockData` defaults.
+ * 4. Browser restart: ONLY `auso.phase1.systemSettings` in `localStorage`
+ *    survives across browser restarts (unless cleared or in private mode).
+ *    Secret tokens, API keys, and passwords are NEVER persisted anywhere.
+ * 5. Redeployment: In-memory state resets to the newly deployed `mockData`
+ *    bundle. `localStorage` (`auso.phase1.systemSettings`) persists on the
+ *    client origin unless cleared; there is no server/database persistence in Phase 1.
  */
 
 import type {
@@ -130,6 +146,37 @@ export function errorResponse<T>(
 }
 
 const SAFE_SETTINGS_STORAGE_KEY = 'auso.phase1.systemSettings';
+
+export const PERSISTENCE_BOUNDARIES = {
+  storageKey: SAFE_SETTINGS_STORAGE_KEY,
+  rerender: 'All in-memory MockStoreState survives React component rerenders.',
+  routeChange: 'All in-memory MockStoreState survives SPA route changes via ServicesProvider.',
+  browserRefresh:
+    'Only non-secret SystemSettings (SAFE_SETTINGS_STORAGE_KEY in localStorage) survive browser refresh; all other mutations reset to mockData.',
+  browserRestart:
+    'Only non-secret SystemSettings in localStorage survive browser restart; secret tokens and credentials are never persisted.',
+  redeployment:
+    'In-memory state resets to the newly deployed mockData bundle; client localStorage persists on the same origin; no backend/database exists in Phase 1.',
+  persistedKeys: [
+    'workspaceName',
+    'demoModeEnabled',
+    'defaultApprovalPolicy',
+    'defaultTimezone',
+    'githubAutoScanIntervalMinutes',
+    'maxConcurrentWorkflows',
+    'factCheckRequiredBeforePublish',
+    'minQualityScoreThreshold',
+    'utmTrackingEnabled',
+  ] as const,
+  neverPersisted: [
+    'accessToken',
+    'apiKey',
+    'secret',
+    'password',
+    'credentials',
+    'oauthTokens',
+  ] as const,
+} as const;
 
 type SafePersistedSettings = Pick<
   SystemSettings,

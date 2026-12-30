@@ -50,6 +50,7 @@ export function GoogleStitchPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [submittingBrief, setSubmittingBrief] = useState(false);
   const [generatingForBrief, setGeneratingForBrief] = useState<string | null>(null);
   const [sendingRevision, setSendingRevision] = useState(false);
@@ -69,6 +70,7 @@ export function GoogleStitchPage() {
 
   const loadStitchData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [statusRes, briefsRes, assetsRes, logsRes, reposRes, campsRes] =
         await Promise.all([
@@ -80,8 +82,11 @@ export function GoogleStitchPage() {
           services.campaigns.list(),
         ]);
 
-      setAdapterStatus(statusRes.data);
-      setBriefs(briefsRes.data);
+      if (statusRes.error) setError(statusRes.error);
+      else setAdapterStatus(statusRes.data);
+      if (briefsRes.error) setError((prev) => prev ?? briefsRes.error ?? null);
+      else setBriefs(briefsRes.data);
+
       const stitchAssets = assetsRes.data.filter(
         (a) => a.sourceProvider === 'stitch' || a.sourceProvider === 'mock',
       );
@@ -93,6 +98,8 @@ export function GoogleStitchPage() {
       if (reposRes.data[0]) setBriefRepoId((p) => p || reposRes.data[0].id);
       if (campsRes.data[0]) setBriefCampaignId((p) => p || campsRes.data[0].id);
       if (stitchAssets[0]) setSelectedAssetId((p) => p || stitchAssets[0].id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load Google Stitch workspace.');
     } finally {
       setLoading(false);
     }
@@ -110,8 +117,9 @@ export function GoogleStitchPage() {
   const handleCreateBrief = async () => {
     if (!briefTitle.trim() || !briefDirection.trim()) return;
     setSubmittingBrief(true);
+    setError(null);
     try {
-      await services.stitch.createBrief({
+      const res = await services.stitch.createBrief({
         repositoryId: briefRepoId || repositories[0]?.id || 'repo_1',
         campaignId: briefCampaignId || campaigns[0]?.id || 'camp_1',
         title: briefTitle.trim(),
@@ -119,9 +127,15 @@ export function GoogleStitchPage() {
         targetPlatforms: [briefPlatform],
         assetTypes: [briefAssetType],
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setBriefTitle('');
       setBriefDirection('');
       await loadStitchData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create Stitch brief.');
     } finally {
       setSubmittingBrief(false);
     }
@@ -129,12 +143,19 @@ export function GoogleStitchPage() {
 
   const handleGenerateConcepts = async (briefId: string) => {
     setGeneratingForBrief(briefId);
+    setError(null);
     try {
       const res = await services.stitch.generateConcepts({ briefId, variantCount: 2 });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       await loadStitchData();
       if (res.data[0]) {
         setSelectedAssetId(res.data[0].id);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate Stitch concepts.');
     } finally {
       setGeneratingForBrief(null);
     }
@@ -143,15 +164,22 @@ export function GoogleStitchPage() {
   const handleSendRevision = async () => {
     if (!selectedAsset || !revisionInstruction.trim() || !revisionReason.trim()) return;
     setSendingRevision(true);
+    setError(null);
     try {
-      await services.stitch.sendRevisionInstruction({
+      const res = await services.stitch.sendRevisionInstruction({
         assetId: selectedAsset.id,
         instruction: revisionInstruction.trim(),
         reasonForChange: revisionReason.trim(),
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setRevisionInstruction('');
       setRevisionReason('');
       await loadStitchData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to send revision instruction.');
     } finally {
       setSendingRevision(false);
     }
@@ -223,6 +251,18 @@ export function GoogleStitchPage() {
           </Button>
         }
       />
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[var(--status-danger)]"
+        >
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadStitchData()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Explicit Adapter Status Banner */}
       <div

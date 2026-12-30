@@ -1,33 +1,24 @@
-# 08. Testing Report
+# 08. Testing Report (Phase 1.1 Verified)
+
+**Verification Date:** 2026-12-30  
+**Baseline Commit:** `e2602e7` (Phase 1) -> Phase 1.1 Audit & Hardening
 
 ## Verification Commands & Results
 
-All checks were executed in `/Users/bves/Developer/Projects/projects/auso` after the final code edit:
-
-- **TypeScript Typecheck (`npm run lint` / `tsc --noEmit`)**: Passed (0 errors).
-- **Automated Test Suite (`npm test` / `vitest run`)**: Passed — **3 test files, 43/43 tests passed**.
-- **Production Build (`npm run build` / `tsc -b && vite build`)**: Passed (1,702 modules transformed, `dist/` bundle generated cleanly).
+- **TypeScript Typecheck (`pnpm run lint` / `tsc --noEmit`)**: Passed (0 errors).
+- **Automated Test Suite (`pnpm run test` / `vitest run`)**: Passed — **5 test files, 71/71 tests passed**.
+- **Production Build (`pnpm run build` / `tsc -b && vite build`)**: Passed in 978ms (0 chunk-size warnings; initial entry `447.11 kB` / gzip `124.71 kB`).
+- **Local Secret Scan (`gitleaks detect --source .`)**: Passed (0 leaks).
 
 ## Test Suites
 
-1. `src/tests/services.test.ts` (8 tests):
-   - Verifies all 19 `createMockServices()` service interfaces return `simulated: true`, valid ISO timestamps, and `provenance` metadata.
-   - Verifies stateful mutations: `campaigns.create`, `repositories.updateProfile`, `publishing.schedulePost`, `publishing.retryFailedPost`, `experiments.create`, and `settings.updateSettings`.
-   - Verifies `stitch.getAdapterStatus()` reports `mode: 'mock_adapter'` rather than a live connection.
-   - Verifies secret redaction and confirms no secret tokens are persisted in `localStorage`.
-
-2. `src/tests/routes.test.tsx` (30 tests):
-   - Verifies `NAVIGATION_ITEMS` defines all 27 primary routes across 8 groups.
-   - Renders every one of the 27 routes inside `AppShell` + `MemoryRouter` (plus `/` and `*` 404 fallback) without runtime errors.
-
-3. `src/tests/workflows.test.tsx` (5 tests):
-   - Verifies dark/light theme toggling in the application shell.
-   - Verifies `OverviewPage` renders `ProvenanceBadge` labels (`Demo`, `Estimated`, `Unavailable`).
-   - Verifies `PublishingCalendarPage` displays the autonomous policy and zero engagement-threshold rule.
-   - Verifies `CreativeStudioPage` renders before/after visual comparisons.
-   - Verifies `SettingsPage` defaults approval policy to `'autonomous'`.
-
-## Security & Truthfulness Audit
-
-- Audited `src/` for hardcoded secrets, `localStorage` usage, live connection claims, and engagement thresholds (see `docs/10-security-audit.md`).
-- Fixed `isSimulated: true` on `int-github`, `int-x`, and `int-reddit` in `src/data/mockData.ts` so all Phase 1 integrations accurately display as simulated adapters.
+1. `src/tests/services.test.ts` (27 tests):
+   - Verifies all 19 `createMockServices()` service interfaces for valid/invalid inputs, error handling, timestamps, provenance, `simulated: true`, and mutation consistency.
+2. `src/tests/experiments.test.ts` (6 tests):
+   - Verifies `evaluateTwoProportionExperiment` and `services.experiments` — zero/small/non-significant samples remain inconclusive with no fabricated confidence; `concludeExperiment` refuses to declare a winner on insufficient data; statistically significant samples compute z-score, p-value, 95% CI, power, and MDE.
+3. `src/tests/security.test.ts` (3 tests):
+   - Verifies key-based secret redaction, zero secret persistence in `localStorage`, all Phase 1 integrations remaining `isSimulated: true` (never `'connected'` after `configureIntegration`), and `AgentCentrePage` blocking role/permission escalations.
+4. `src/tests/routes.test.tsx` (30 tests):
+   - Verifies `NAVIGATION_ITEMS` defines 27 primary routes and renders every route with `React.lazy` + `Suspense` (plus `/` and `*` 404 fallback) without throwing.
+5. `src/tests/workflows.test.tsx` (5 tests):
+   - Verifies dark/light theme toggle, `OverviewPage` provenance badges, `PublishingCalendarPage` autonomous policy & zero threshold notice, `CreativeStudioPage` before/after comparison, and `SettingsPage` default `'autonomous'` policy.

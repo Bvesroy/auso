@@ -201,6 +201,7 @@ export function CampaignsPage() {
   const [templates, setTemplates] = useState<CampaignTemplate[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   // Filters
   const [search, setSearch] = useState('');
@@ -224,18 +225,24 @@ export function CampaignsPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [campRes, tplRes, repoRes] = await Promise.all([
         services.campaigns.list(),
         services.campaigns.getTemplates(),
         services.repositories.list(),
       ]);
-      setCampaigns(campRes.data);
-      setTemplates(tplRes.data);
-      setRepositories(repoRes.data);
+      if (campRes.error) setError(campRes.error);
+      else setCampaigns(campRes.data);
+      if (tplRes.error) setError((prev) => prev ?? tplRes.error ?? null);
+      else setTemplates(tplRes.data);
+      if (repoRes.error) setError((prev) => prev ?? repoRes.error ?? null);
+      else setRepositories(repoRes.data);
       if (repoRes.data.length > 0) {
         setForm((prev) => (prev.repositoryId ? prev : { ...prev, repositoryId: repoRes.data[0].id }));
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load campaigns.');
     } finally {
       setLoading(false);
     }
@@ -320,6 +327,8 @@ export function CampaignsPage() {
           creativeRevisions: creativeRevLists.flatMap((r) => r.data),
           writingRevisions: writingRevLists.flatMap((r) => r.data),
         });
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Failed to load campaign workspace.');
       } finally {
         setWorkspaceLoading(false);
       }
@@ -544,6 +553,18 @@ export function CampaignsPage() {
           </Button>
         }
       />
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[var(--status-danger)]"
+        >
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadData()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       {/* Summary KPIs */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">

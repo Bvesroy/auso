@@ -32,6 +32,7 @@ export function AssetLibraryPage() {
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const [search, setSearch] = useState('');
@@ -45,15 +46,21 @@ export function AssetLibraryPage() {
 
   const loadLibrary = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [assetsRes, campsRes, reposRes] = await Promise.all([
         services.creative.listAssets(),
         services.campaigns.list(),
         services.repositories.list(),
       ]);
-      setAssets(assetsRes.data);
-      setCampaigns(campsRes.data);
-      setRepositories(reposRes.data);
+      if (assetsRes.error) setError(assetsRes.error);
+      else setAssets(assetsRes.data);
+      if (campsRes.error) setError((prev) => prev ?? campsRes.error ?? null);
+      else setCampaigns(campsRes.data);
+      if (reposRes.error) setError((prev) => prev ?? reposRes.error ?? null);
+      else setRepositories(reposRes.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load asset library.');
     } finally {
       setLoading(false);
     }
@@ -280,11 +287,46 @@ export function AssetLibraryPage() {
         </CardContent>
       </Card>
 
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[var(--status-danger)]"
+        >
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadLibrary()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {filteredAssets.length === 0 ? (
         <EmptyState
           icon={<Images className="h-5 w-5" />}
           title="No matching creative assets"
           description="Adjust your campaign, platform, format, or status filters to view assets."
+          action={
+            search.trim().length > 0 ||
+            repoFilter !== 'all' ||
+            campaignFilter !== 'all' ||
+            platformFilter !== 'all' ||
+            formatFilter !== 'all' ||
+            statusFilter !== 'all' ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setSearch('');
+                  setRepoFilter('all');
+                  setCampaignFilter('all');
+                  setPlatformFilter('all');
+                  setFormatFilter('all');
+                  setStatusFilter('all');
+                }}
+              >
+                Reset Filters
+              </Button>
+            ) : undefined
+          }
         />
       ) : viewMode === 'table' ? (
         <DataTable

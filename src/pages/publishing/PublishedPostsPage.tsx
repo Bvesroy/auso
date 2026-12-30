@@ -101,6 +101,7 @@ export function PublishedPostsPage() {
   const services = useServices();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [publishedPosts, setPublishedPosts] = useState<PublishedPost[]>([]);
   const [scheduledPosts, setScheduledPosts] = useState<ScheduledPost[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -114,6 +115,7 @@ export function PublishedPostsPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [pubRes, schedRes, repoRes, campRes] = await Promise.all([
         services.publishing.listPublishedPosts(),
@@ -121,10 +123,13 @@ export function PublishedPostsPage() {
         services.repositories.list(),
         services.campaigns.list(),
       ]);
+      if (pubRes.error) setError(pubRes.error);
       setPublishedPosts(pubRes.data);
       setScheduledPosts(schedRes.data);
       setRepositories(repoRes.data);
       setCampaigns(campRes.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load published posts');
     } finally {
       setLoading(false);
     }
@@ -413,6 +418,17 @@ export function PublishedPostsPage() {
           </Button>
         }
       />
+
+      {error && (
+        <Card className="border-[var(--status-danger)]/40">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {actionBanner && (
         <div

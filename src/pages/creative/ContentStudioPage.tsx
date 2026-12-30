@@ -254,6 +254,7 @@ export function ContentStudioPage() {
   const handleGenerateVariation = async () => {
     if (!selectedItem) return;
     setGenerating(true);
+    setError(null);
     try {
       const angleLabel =
         VARIATION_ANGLES.find((a) => a.value === variationAngle)?.label ?? variationAngle;
@@ -265,11 +266,17 @@ export function ContentStudioPage() {
           : angleLabel,
         countPerPlatform: 1,
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       if (res.data.length > 0) {
         const refreshed = await services.writing.listVariants();
         setVariants(refreshed.data);
         setSelectedVariantId(res.data[0].id);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to generate copy variation.');
     } finally {
       setGenerating(false);
     }
@@ -278,11 +285,18 @@ export function ContentStudioPage() {
   const handleEvaluateCopy = async () => {
     if (!activeVariant) return;
     setEvaluating(true);
+    setError(null);
     try {
       const res = await services.writing.evaluateCopy(activeVariant.id);
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setEvalResult(res.data);
       const refreshed = await services.writing.listVariants();
       setVariants(refreshed.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to evaluate copy.');
     } finally {
       setEvaluating(false);
     }
@@ -291,6 +305,7 @@ export function ContentStudioPage() {
   const handleTranslate = async () => {
     if (!activeVariant) return;
     setTranslating(true);
+    setError(null);
     try {
       const res = await services.writing.translateOrAdapt({
         variantId: activeVariant.id,
@@ -298,9 +313,15 @@ export function ContentStudioPage() {
         targetLanguage,
         preserveTechnicalTerms: preserveTechTerms,
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setTranslatedVariant(res.data);
       const refreshed = await services.writing.listVariants();
       setVariants(refreshed.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to adapt copy.');
     } finally {
       setTranslating(false);
     }

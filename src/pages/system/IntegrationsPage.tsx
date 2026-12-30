@@ -208,6 +208,7 @@ export function IntegrationsPage() {
   const services = useServices();
 
   const [integrations, setIntegrations] = useState<Integration[]>([]);
+  const [serviceSimulated, setServiceSimulated] = useState<boolean>(true);
   const [logs, setLogs] = useState<IntegrationLog[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -240,6 +241,7 @@ export function IntegrationsPage() {
         setError(intRes.error);
       } else {
         setIntegrations(intRes.data);
+        setServiceSimulated(intRes.simulated);
       }
       if (!logRes.error) {
         setLogs(logRes.data);
@@ -294,16 +296,19 @@ export function IntegrationsPage() {
 
   const counts = useMemo(() => {
     const all = displayIntegrations;
+    const isItemSimulated = (i: DisplayIntegration) => i.isSimulated || serviceSimulated;
     return {
       total: all.length,
-      connected: all.filter((i) => i.status === 'connected').length,
-      simulated: all.filter((i) => i.status === 'simulated').length,
+      liveConnected: all.filter((i) => i.status === 'connected' && !isItemSimulated(i)).length,
+      connectedSimulated: all.filter((i) => i.status === 'connected' && isItemSimulated(i)).length,
+      simulated: all.filter((i) => isItemSimulated(i)).length,
       issues: all.filter((i) => i.status === 'degraded' || i.status === 'error').length,
     };
-  }, [displayIntegrations]);
+  }, [displayIntegrations, serviceSimulated]);
 
   const handleTestConnection = async (item: DisplayIntegration) => {
     setTestingId(item.id);
+    setError(null);
     try {
       if (item.isCatalogOnly) {
         const simulatedResult: IntegrationTestResult = {
@@ -319,10 +324,14 @@ export function IntegrationsPage() {
       }
 
       const res = await services.integrations.testConnection(item.id);
-      if (!res.error) {
+      if (res.error) {
+        setError(res.error);
+      } else {
         setTestResults((prev) => ({ ...prev, [item.id]: res.data }));
         await loadData();
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to test integration connection');
     } finally {
       setTestingId(null);
     }
@@ -419,11 +428,12 @@ export function IntegrationsPage() {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="flex flex-wrap items-center gap-2">
           <Badge variant="neutral">Total: {counts.total}</Badge>
-          <Badge variant="success" dot>
-            Connected: {counts.connected}
+          <Badge variant={counts.liveConnected > 0 ? 'success' : 'neutral'} dot>
+            Live Server: {counts.liveConnected}
           </Badge>
           <Badge variant="info" dot>
-            Simulated: {counts.simulated}
+            Simulated / Demo: {counts.simulated}
+            {counts.connectedSimulated > 0 ? ` (${counts.connectedSimulated} active)` : ''}
           </Badge>
           {counts.issues > 0 && (
             <Badge variant="warning" dot>
@@ -527,6 +537,11 @@ export function IntegrationsPage() {
                             </div>
                             <div className="flex items-center gap-1.5 shrink-0">
                               <StatusPill status={item.status} />
+                              <ProvenanceBadge
+                                provenance={
+                                  item.isSimulated || serviceSimulated ? 'demo' : 'live'
+                                }
+                              />
                             </div>
                           </div>
                         </CardHeader>
@@ -545,9 +560,11 @@ export function IntegrationsPage() {
                             {/* Usage / Config Summary */}
                             <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-elevated)]/60 p-2.5 space-y-1.5">
                               <div className="flex items-center justify-between text-[11px]">
-                                <span className="text-[var(--text-muted)]">Mode</span>
+                                <span className="text-[var(--text-muted)]">Adapter Mode</span>
                                 <span className="font-medium text-[var(--text-primary)]">
-                                  {item.isSimulated ? 'Simulated (Phase 1)' : 'Live Adapter'}
+                                  {item.isSimulated || serviceSimulated
+                                    ? 'Simulated / Demo Adapter'
+                                    : 'Live Server Connection'}
                                 </span>
                               </div>
                               <div className="flex items-center justify-between text-[11px]">
@@ -734,10 +751,15 @@ export function IntegrationsPage() {
             />
 
             <Toggle
-              checked={simulatedDraft}
+              checked={serviceSimulated ? true : simulatedDraft}
+              disabled={serviceSimulated}
               onChange={setSimulatedDraft}
               label="Use Phase 1 Simulated Adapter"
-              description="Route calls through the deterministic mock adapter instead of live network endpoints."
+              description={
+                serviceSimulated
+                  ? 'Locked to simulated/demo mode in Phase 1 (no live server-side adapter backend).'
+                  : 'Route calls through the deterministic mock adapter instead of live network endpoints.'
+              }
             />
 
             {saveNotice && (

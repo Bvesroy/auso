@@ -127,6 +127,7 @@ export function AnalyticsPage() {
   const [activeTab, setActiveTab] = useState<string>('overview');
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [snapshots, setSnapshots] = useState<AnalyticsSnapshot[]>([]);
   const [githubAnalytics, setGithubAnalytics] = useState<GitHubAnalytics | null>(null);
   const [repositories, setRepositories] = useState<Repository[]>([]);
@@ -138,6 +139,7 @@ export function AnalyticsPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const range = computeDateRange(timeRange);
       const queryFilter = {
@@ -170,6 +172,7 @@ export function AnalyticsPage() {
         }),
       ]);
 
+      if (socialRes.error) setError(socialRes.error);
       setSnapshots(socialRes.data.snapshots);
       setGithubAnalytics(ghRes.data);
       setRepositories(repoRes.data);
@@ -178,6 +181,8 @@ export function AnalyticsPage() {
       setVariants(varRes.data);
       setCreativeAssets(assetRes.data);
       setAttributionRecords(attrRes.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load analytics');
     } finally {
       setLoading(false);
     }
@@ -579,6 +584,17 @@ export function AnalyticsPage() {
           </div>
         }
       />
+
+      {error && (
+        <Card className="border-[var(--status-danger)]/40">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadData()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs
         tabs={[

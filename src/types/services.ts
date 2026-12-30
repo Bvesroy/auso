@@ -71,6 +71,7 @@ import type {
   StitchAdapterStatus,
   StitchBrief,
   SystemSettings,
+  TwoProportionEvaluation,
   UtmLink,
   WorkflowExecution,
   WorkflowStatus,
@@ -635,6 +636,8 @@ export interface ConcludeExperimentInput {
 export interface ExperimentService {
   list(filter?: ExperimentFilter): Promise<ServiceResponse<Experiment[]>>;
   getById(experimentId: EntityId): Promise<ServiceResponse<Experiment | null>>;
+  getResults(experimentId: EntityId): Promise<ServiceResponse<ExperimentResult[]>>;
+  evaluate(experimentId: EntityId): Promise<ServiceResponse<TwoProportionEvaluation | null>>;
   create(input: CreateExperimentInput): Promise<ServiceResponse<Experiment>>;
   recordObservation(
     input: RecordObservationInput,

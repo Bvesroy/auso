@@ -176,9 +176,12 @@ export function RepositoryDiscoveryPage() {
 
   const handleToggleExclude = useCallback(
     async (repo: Repository, excluded: boolean) => {
+      setError(null);
       try {
         const res = await services.repositories.excludeRepository(repo.id, excluded);
-        if (!res.error) {
+        if (res.error) {
+          setError(res.error);
+        } else {
           setRepositories((prev) =>
             prev.map((item) => (item.id === repo.id ? res.data : item)),
           );
@@ -192,9 +195,12 @@ export function RepositoryDiscoveryPage() {
 
   const handleTogglePromotion = useCallback(
     async (repo: Repository, enabled: boolean) => {
+      setError(null);
       try {
         const res = await services.repositories.togglePromotion(repo.id, enabled);
-        if (!res.error) {
+        if (res.error) {
+          setError(res.error);
+        } else {
           setRepositories((prev) =>
             prev.map((item) => (item.id === repo.id ? res.data : item)),
           );
@@ -235,7 +241,13 @@ export function RepositoryDiscoveryPage() {
       <PageHeader
         title="Repository Discovery"
         description="Connect GitHub (Simulated/Demo), scan repositories, control include/exclude and promotion eligibility, and monitor repository activity."
-        badge={<ProvenanceBadge provenance={connection?.provenance ?? 'demo'} />}
+        badge={
+          <ProvenanceBadge
+            provenance={
+              connection?.provenance === 'live' ? 'demo' : (connection?.provenance ?? 'demo')
+            }
+          />
+        }
         actions={
           <Button
             variant="primary"

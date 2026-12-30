@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Clock, GitBranch, Globe, Search, Target, Users } from 'lucide-react';
 import {
   Badge,
+  Button,
   Card,
   CardContent,
   CardDescription,
@@ -63,6 +64,7 @@ export function AudienceIntelligencePage() {
   const services = useServices();
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [personas] = useState<AudienceProfile[]>(mockAudienceProfiles);
+  const [error, setError] = useState<string | null>(null);
 
   const [search, setSearch] = useState('');
   const [repoFilter, setRepoFilter] = useState<string>('all');
@@ -71,9 +73,31 @@ export function AudienceIntelligencePage() {
   const [selectedPersona, setSelectedPersona] = useState<AudienceProfile | null>(null);
 
   const loadRepos = useCallback(async () => {
-    const res = await services.repositories.list();
-    setRepositories(res.data);
+    setError(null);
+    try {
+      const res = await services.repositories.list();
+      if (res.error) {
+        setError(res.error);
+      } else {
+        setRepositories(res.data);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load repositories.');
+    }
   }, [services]);
+
+  const hasActiveFilters =
+    search.trim().length > 0 ||
+    repoFilter !== 'all' ||
+    platformFilter !== 'all' ||
+    depthFilter !== 'all';
+
+  const resetFilters = () => {
+    setSearch('');
+    setRepoFilter('all');
+    setPlatformFilter('all');
+    setDepthFilter('all');
+  };
 
   useEffect(() => {
     void loadRepos();
@@ -190,12 +214,31 @@ export function AudienceIntelligencePage() {
         </CardContent>
       </Card>
 
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[var(--status-danger)]"
+        >
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadRepos()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {/* Persona Cards */}
       {filteredPersonas.length === 0 ? (
         <EmptyState
           icon={<Users className="h-4 w-4" />}
           title="No personas match your filters"
           description="Clear one or more filters to inspect all developer audience segments."
+          action={
+            hasActiveFilters ? (
+              <Button variant="secondary" size="sm" onClick={resetFilters}>
+                Reset Filters
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">

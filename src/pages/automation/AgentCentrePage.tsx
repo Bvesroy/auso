@@ -42,6 +42,7 @@ import type {
   AgentStatus,
   AgentTask,
   AgentTaskStatus,
+  PublishingPolicy,
   SystemSettings,
   WorkflowExecution,
 } from '@/types/domain';
@@ -210,8 +211,10 @@ export function AgentCentrePage() {
   const [tasks, setTasks] = useState<AgentTask[]>([]);
   const [workflows, setWorkflows] = useState<WorkflowExecution[]>([]);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
+  const [publishingPolicy, setPublishingPolicy] = useState<PublishingPolicy | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [boundaryError, setBoundaryError] = useState<string | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<'all' | AgentStatus>('all');
@@ -228,16 +231,18 @@ export function AgentCentrePage() {
     setLoading(true);
     setError(null);
     try {
-      const [agentsRes, tasksRes, workflowsRes, settingsRes] = await Promise.all([
+      const [agentsRes, tasksRes, workflowsRes, settingsRes, policyRes] = await Promise.all([
         services.agents.listAgents(),
         services.agents.listTasks(),
         services.workflows.listExecutions(),
         services.settings.getSettings(),
+        services.publishing.getPolicy(),
       ]);
       setAgents(agentsRes.data);
       setTasks(tasksRes.data);
       setWorkflows(workflowsRes.data);
       setSettings(settingsRes.data);
+      setPublishingPolicy(policyRes.data);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load agent telemetry.');
     } finally {
@@ -312,10 +317,51 @@ export function AgentCentrePage() {
     key: keyof AgentPermissions,
     value: boolean,
   ) => {
+    setBoundaryError(null);
+
+    // Enforce immutable role & policy boundaries
+    if (key === 'canPublishExternally' && value && agent.role !== 'publishing') {
+      setBoundaryError(
+        `Permission boundary enforced: "${agent.displayName}" (${agent.role}) cannot escalate to external publishing. Only the Publishing Agent may hold canPublishExternally.`,
+      );
+      return;
+    }
+    if (
+      key === 'canModifyBrand' &&
+      value &&
+      agent.role !== 'creative_director' &&
+      agent.role !== 'central_orchestrator'
+    ) {
+      setBoundaryError(
+        `Permission boundary enforced: "${agent.displayName}" (${agent.role}) cannot modify BrandMemory. Only Creative Director or Central Orchestrator may hold canModifyBrand.`,
+      );
+      return;
+    }
+    if (
+      key === 'requiresHumanSignoffForHighRisk' &&
+      !value &&
+      (agent.role === 'publishing' ||
+        agent.role === 'fact_checking' ||
+        agent.role === 'central_orchestrator') &&
+      (settings?.factCheckRequiredBeforePublish !== false ||
+        publishingPolicy?.mode !== 'autonomous')
+    ) {
+      setBoundaryError(
+        `Publishing policy lock: high-risk human sign-off cannot be disabled for ${formatRoleLabel(agent.role)} while pre-publish fact-checking or non-autonomous PublishingPolicy is active.`,
+      );
+      return;
+    }
+
     setSavingPermission(key);
     try {
       const res = await services.agents.updatePermissions(agent.id, { [key]: value });
+      if (res.error) {
+        setBoundaryError(res.error);
+        return;
+      }
       setAgents((prev) => prev.map((a) => (a.id === agent.id ? res.data : a)));
+    } catch (err) {
+      setBoundaryError(err instanceof Error ? err.message : 'Failed to update agent permissions.');
     } finally {
       setSavingPermission(null);
     }
@@ -324,6 +370,26 @@ export function AgentCentrePage() {
   const handleAssignTask = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedAgent || !newTaskTitle.trim()) return;
+    setBoundaryError(null);
+
+    if (selectedAgent.status === 'paused' || selectedAgent.status === 'error') {
+      setBoundaryError(
+        `Execution boundary enforced: "${selectedAgent.displayName}" is in ${selectedAgent.status} state. Resolve the agent state before queueing new tasks.`,
+      );
+      return;
+    }
+
+    const activeAgentQueueCount = (tasksByAgent.get(selectedAgent.id) ?? []).filter(
+      (t) => t.status === 'queued' || t.status === 'in_progress' || t.status === 'awaiting_review',
+    ).length;
+    const perAgentQueueCap = Math.max(5, (settings?.maxConcurrentWorkflows ?? 3) * 3);
+    if (activeAgentQueueCount >= perAgentQueueCap) {
+      setBoundaryError(
+        `Budget & concurrency cap reached: "${selectedAgent.displayName}" already has ${activeAgentQueueCount}/${perAgentQueueCap} active or queued tasks.`,
+      );
+      return;
+    }
+
     setAssigningTask(true);
     try {
       const res = await services.agents.assignTask({
@@ -332,10 +398,16 @@ export function AgentCentrePage() {
         inputSummary: newTaskInput.trim() || 'Operator-queued task via Agent Centre.',
         priority: newTaskPriority,
       });
+      if (res.error) {
+        setBoundaryError(res.error);
+        return;
+      }
       setTasks((prev) => [res.data, ...prev]);
       setNewTaskTitle('');
       setNewTaskInput('');
       setNewTaskPriority('normal');
+    } catch (err) {
+      setBoundaryError(err instanceof Error ? err.message : 'Failed to assign task.');
     } finally {
       setAssigningTask(false);
     }
@@ -498,6 +570,7 @@ export function AgentCentrePage() {
                       onClick={() => {
                         setSelectedAgentId(agent.id);
                         setQueueTab('all');
+                        setBoundaryError(null);
                       }}
                     >
                       Inspect
@@ -682,6 +755,16 @@ export function AgentCentrePage() {
               </div>
 
               {/* Explicit Hard Enforcement Banner */}
+              {boundaryError && (
+                <div
+                  role="alert"
+                  className="flex items-start gap-2 rounded-md border border-[var(--status-danger)]/40 bg-[var(--status-danger)]/10 p-3 text-xs text-[var(--status-danger)]"
+                >
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5" />
+                  <span>{boundaryError}</span>
+                </div>
+              )}
+
               <div className="rounded-md border border-[var(--status-warning)]/35 bg-[var(--status-warning)]/8 p-3 text-xs space-y-1.5">
                 <div className="font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
                   <Lock className="h-3.5 w-3.5 text-[var(--status-warning)] shrink-0" />

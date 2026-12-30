@@ -108,7 +108,7 @@ const PLATFORM_ADAPTERS: PlatformCapabilitySpec[] = [
     threads: true,
     markdown: false,
     mediaLimit: '10 carousel items',
-    authMode: 'Threads Graph Adapter (Extensible)',
+    authMode: 'Threads Graph Adapter (Simulated / Extensible)',
     rateLimitMax: 25,
     rateLimitUsed: 2,
     resetWindow: '24h quota',
@@ -122,7 +122,7 @@ const PLATFORM_ADAPTERS: PlatformCapabilitySpec[] = [
     threads: false,
     markdown: false,
     mediaLimit: 'URL / Show HN text only',
-    authMode: 'Manual / Read-Assist Adapter',
+    authMode: 'Manual / Read-Assist Adapter (Simulated)',
     rateLimitMax: 10,
     rateLimitUsed: 1,
     resetWindow: 'Strict anti-spam window',
@@ -133,6 +133,8 @@ export function PlatformAccountsPage() {
   const services = useServices();
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [serviceSimulated, setServiceSimulated] = useState(true);
   const [accounts, setAccounts] = useState<PublishingAccount[]>([]);
   const [busyAccountId, setBusyAccountId] = useState<string | null>(null);
   const [banner, setBanner] = useState<string | null>(null);
@@ -146,9 +148,17 @@ export function PlatformAccountsPage() {
 
   const loadAccounts = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await services.publishing.listAccounts();
-      setAccounts(res.data);
+      if (res.error) {
+        setError(res.error);
+      } else {
+        setAccounts(res.data);
+        setServiceSimulated(res.simulated);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load platform accounts');
     } finally {
       setLoading(false);
     }
@@ -169,14 +179,21 @@ export function PlatformAccountsPage() {
   const handleDisconnect = async (account: PublishingAccount) => {
     setBusyAccountId(account.id);
     setBanner(null);
+    setError(null);
     try {
       const res = await services.publishing.disconnectAccount(account.id);
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setAccounts((prev) =>
         prev.map((a) => (a.id === account.id ? res.data : a)),
       );
       setBanner(
         `Disconnected ${account.handle} (${account.platform}) in simulated workspace state.`,
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to disconnect account');
     } finally {
       setBusyAccountId(null);
     }
@@ -185,6 +202,7 @@ export function PlatformAccountsPage() {
   const handleQuickReconnect = async (account: PublishingAccount) => {
     setBusyAccountId(account.id);
     setBanner(null);
+    setError(null);
     try {
       const res = await services.publishing.connectAccount({
         platform: account.platform,
@@ -192,12 +210,18 @@ export function PlatformAccountsPage() {
         displayName: account.displayName,
         authMode: 'demo',
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setAccounts((prev) =>
         prev.map((a) => (a.id === account.id ? res.data : a)),
       );
       setBanner(
         `Connected ${res.data.handle} (${res.data.platform}) in safe simulated demo_mode.`,
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to reconnect account');
     } finally {
       setBusyAccountId(null);
     }
@@ -208,6 +232,7 @@ export function PlatformAccountsPage() {
     if (!connectHandle.trim()) return;
     setSubmittingConnect(true);
     setBanner(null);
+    setError(null);
     try {
       const res = await services.publishing.connectAccount({
         platform: connectPlatform,
@@ -215,6 +240,10 @@ export function PlatformAccountsPage() {
         displayName: connectDisplayName.trim() || connectHandle.trim(),
         authMode: 'demo',
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setAccounts((prev) => {
         const exists = prev.some((a) => a.id === res.data.id);
         return exists
@@ -225,6 +254,8 @@ export function PlatformAccountsPage() {
       setBanner(
         `Adapter connected for ${res.data.platform} (${res.data.handle}) in simulated demo_mode.`,
       );
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to connect account');
     } finally {
       setSubmittingConnect(false);
     }
@@ -257,6 +288,17 @@ export function PlatformAccountsPage() {
           </>
         }
       />
+
+      {error && (
+        <Card className="border-[var(--status-danger)]/40">
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadAccounts()}>
+              Retry
+            </Button>
+          </CardContent>
+        </Card>
+      )}
 
       {banner && (
         <div
@@ -322,11 +364,24 @@ export function PlatformAccountsPage() {
                       </div>
                       <CardDescription>{spec.authMode}</CardDescription>
                     </div>
-                    {account ? (
-                      <StatusPill status={account.status} />
-                    ) : (
-                      <StatusPill status="disconnected" />
-                    )}
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      {account ? (
+                        <StatusPill status={account.status} />
+                      ) : (
+                        <StatusPill status="disconnected" />
+                      )}
+                      <Badge
+                        variant={
+                          !serviceSimulated && account?.provenance === 'live'
+                            ? 'success'
+                            : 'info'
+                        }
+                      >
+                        {!serviceSimulated && account?.provenance === 'live'
+                          ? 'Live Server Connection'
+                          : 'Simulated / Demo Adapter'}
+                      </Badge>
+                    </div>
                   </div>
                 </CardHeader>
 

@@ -68,6 +68,7 @@ export function CommunityIntelligencePage() {
   const [discussions, setDiscussions] = useState<CommunityDiscussion[]>([]);
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [stageTab, setStageTab] = useState<WorkflowStage>('all');
   const [platformFilter, setPlatformFilter] = useState<'all' | Platform>('all');
@@ -86,13 +87,18 @@ export function CommunityIntelligencePage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [discRes, repoRes] = await Promise.all([
         services.community.listDiscussions(),
         services.repositories.list(),
       ]);
-      setDiscussions(discRes.data);
-      setRepositories(repoRes.data);
+      if (discRes.error) setError(discRes.error);
+      else setDiscussions(discRes.data);
+      if (repoRes.error) setError((prev) => prev ?? repoRes.error ?? null);
+      else setRepositories(repoRes.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load community discussions.');
     } finally {
       setLoading(false);
     }
@@ -151,9 +157,13 @@ export function CommunityIntelligencePage() {
 
   const handleResearch = async (discussionId: string) => {
     setBusyId(discussionId);
+    setError(null);
     try {
       const res = await services.community.researchDiscussion(discussionId);
-      updateDiscussionInState(res.data);
+      if (res.error) setError(res.error);
+      else updateDiscussionInState(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to research discussion.');
     } finally {
       setBusyId(null);
     }
@@ -161,13 +171,17 @@ export function CommunityIntelligencePage() {
 
   const handlePrepare = async (discussionId: string) => {
     setBusyId(discussionId);
+    setError(null);
     try {
       const res = await services.community.prepareResponse({
         discussionId,
         toneGuidance,
         includeRepositoryLink: includeRepoLink,
       });
-      updateDiscussionInState(res.data);
+      if (res.error) setError(res.error);
+      else updateDiscussionInState(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to prepare response.');
     } finally {
       setBusyId(null);
     }
@@ -175,13 +189,17 @@ export function CommunityIntelligencePage() {
 
   const handlePublish = async (discussionId: string) => {
     setBusyId(discussionId);
+    setError(null);
     try {
       const res = await services.community.markContributionPublished({
         discussionId,
         finalResponseText: finalResponse.trim() || undefined,
         publishedUrl: publishedUrl.trim() || undefined,
       });
-      updateDiscussionInState(res.data);
+      if (res.error) setError(res.error);
+      else updateDiscussionInState(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to mark contribution published.');
     } finally {
       setBusyId(null);
     }
@@ -416,6 +434,18 @@ export function CommunityIntelligencePage() {
         </CardContent>
       </Card>
 
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[var(--status-danger)]"
+        >
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadData()}>
+            Retry
+          </Button>
+        </div>
+      )}
+
       {loading ? (
         <Card>
           <CardContent className="py-10 text-center text-xs text-[var(--text-muted)]">
@@ -427,6 +457,25 @@ export function CommunityIntelligencePage() {
           icon={<MessageSquare className="h-4 w-4" />}
           title="No discussions in this stage"
           description="Switch stages or clear filters to inspect other community threads."
+          action={
+            stageTab !== 'all' ||
+            platformFilter !== 'all' ||
+            repoFilter !== 'all' ||
+            search.trim().length > 0 ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setStageTab('all');
+                  setPlatformFilter('all');
+                  setRepoFilter('all');
+                  setSearch('');
+                }}
+              >
+                Reset Filters
+              </Button>
+            ) : undefined
+          }
         />
       ) : (
         <DataTable

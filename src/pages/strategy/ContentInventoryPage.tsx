@@ -82,6 +82,7 @@ export function ContentInventoryPage() {
   const [repositories, setRepositories] = useState<Repository[]>([]);
   const [campaigns, setCampaigns] = useState<Campaign[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   const [originTab, setOriginTab] = useState<OriginTab>('all');
   const [search, setSearch] = useState('');
@@ -110,18 +111,24 @@ export function ContentInventoryPage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [ideasRes, reposRes, campsRes] = await Promise.all([
         services.content.listIdeas(),
         services.repositories.list(),
         services.campaigns.list(),
       ]);
-      setIdeas(ideasRes.data);
-      setRepositories(reposRes.data);
-      setCampaigns(campsRes.data);
+      if (ideasRes.error) setError(ideasRes.error);
+      else setIdeas(ideasRes.data);
+      if (reposRes.error) setError((prev) => prev ?? reposRes.error ?? null);
+      else setRepositories(reposRes.data);
+      if (campsRes.error) setError((prev) => prev ?? campsRes.error ?? null);
+      else setCampaigns(campsRes.data);
       if (reposRes.data.length > 0) {
         setRepositoryId((prev) => prev || reposRes.data[0].id);
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to load content inventory.');
     } finally {
       setLoading(false);
     }
@@ -170,13 +177,17 @@ export function ContentInventoryPage() {
   const runModalDuplicateCheck = async () => {
     if (!repositoryId || (!title.trim() && !angle.trim())) return;
     setCheckingDup(true);
+    setError(null);
     try {
       const res = await services.content.checkDuplicates({
         repositoryId,
         title: title.trim(),
         angle: angle.trim(),
       });
-      setModalDupCheck(res.data);
+      if (res.error) setError(res.error);
+      else setModalDupCheck(res.data);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to check duplicates.');
     } finally {
       setCheckingDup(false);
     }
@@ -184,6 +195,7 @@ export function ContentInventoryPage() {
 
   const runRowDuplicateCheck = async (idea: ContentIdea) => {
     setCheckingDup(true);
+    setError(null);
     try {
       const res = await services.content.checkDuplicates({
         repositoryId: idea.repositoryId,
@@ -191,7 +203,10 @@ export function ContentInventoryPage() {
         angle: idea.angle,
         excludeContentId: idea.id,
       });
-      setRowDupBanner({ ideaTitle: idea.title, result: res.data });
+      if (res.error) setError(res.error);
+      else setRowDupBanner({ ideaTitle: idea.title, result: res.data });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to check duplicates.');
     } finally {
       setCheckingDup(false);
     }
@@ -206,6 +221,7 @@ export function ContentInventoryPage() {
     if (!title.trim() || !angle.trim() || !repositoryId || platforms.length === 0) return;
 
     setSubmitting(true);
+    setError(null);
     try {
       const res = await services.content.createIdea({
         repositoryId,
@@ -217,12 +233,18 @@ export function ContentInventoryPage() {
         origin,
         targetPlatforms: platforms,
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       setIdeas((prev) => [res.data, ...prev]);
       setAddOpen(false);
       setTitle('');
       setAngle('');
       setHookHypothesis('');
       setModalDupCheck(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create content idea.');
     } finally {
       setSubmitting(false);
     }
@@ -400,6 +422,18 @@ export function ContentInventoryPage() {
           </div>
         }
       />
+
+      {error && (
+        <div
+          role="alert"
+          className="flex items-center justify-between rounded-lg border border-[var(--status-danger)]/30 bg-[var(--status-danger)]/10 px-4 py-3 text-xs text-[var(--status-danger)]"
+        >
+          <span>{error}</span>
+          <Button variant="ghost" size="sm" onClick={() => void loadData()}>
+            Retry
+          </Button>
+        </div>
+      )}
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <MetricCard label="Event-driven Ideas" value={counts.event_driven} provenance="demo" />

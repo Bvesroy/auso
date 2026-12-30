@@ -176,24 +176,30 @@ export function CreativeStudioPage() {
       setComparison(null);
       return;
     }
-    void services.creative.getAssetRevisions(activeAsset.id).then(async (res) => {
-      setRevisions(res.data);
-      if (res.data.length >= 2) {
-        const cmpRes = await services.creative.compareRevisions(
-          activeAsset.id,
-          res.data[res.data.length - 2].id,
-          res.data[res.data.length - 1].id,
-        );
-        setComparison(cmpRes.data);
-      } else {
-        setComparison(null);
-      }
-    });
+    void services.creative
+      .getAssetRevisions(activeAsset.id)
+      .then(async (res) => {
+        setRevisions(res.data);
+        if (res.data.length >= 2) {
+          const cmpRes = await services.creative.compareRevisions(
+            activeAsset.id,
+            res.data[res.data.length - 2].id,
+            res.data[res.data.length - 1].id,
+          );
+          setComparison(cmpRes.data);
+        } else {
+          setComparison(null);
+        }
+      })
+      .catch((err) => {
+        setError(err instanceof Error ? err.message : 'Failed to load asset revision history.');
+      });
   }, [activeAsset, services]);
 
   const handleCreateBatch = async () => {
     if (!newBatchName.trim() || !newBatchBrief.trim()) return;
     setCreatingBatch(true);
+    setError(null);
     try {
       const targetCampaign =
         campaigns.find((c) => c.id === selectedCampaignId) ?? campaigns[0];
@@ -207,11 +213,17 @@ export function CreativeStudioPage() {
         targetPlatforms: [newBatchPlatform],
         requestedCount: Number(newBatchCount) || 3,
       });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       await loadData();
       setSelectedBatchId(res.data.id);
       setBatchModalOpen(false);
       setNewBatchName('');
       setNewBatchBrief('');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to create creative batch.');
     } finally {
       setCreatingBatch(false);
     }
@@ -220,9 +232,16 @@ export function CreativeStudioPage() {
   const handleEvaluateAsset = async () => {
     if (!activeAsset) return;
     setEvaluating(true);
+    setError(null);
     try {
-      await services.creative.evaluateAsset({ assetId: activeAsset.id });
+      const res = await services.creative.evaluateAsset({ assetId: activeAsset.id });
+      if (res.error) {
+        setError(res.error);
+        return;
+      }
       await loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to evaluate creative asset.');
     } finally {
       setEvaluating(false);
     }

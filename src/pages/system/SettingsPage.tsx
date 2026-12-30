@@ -293,7 +293,11 @@ export function SettingsPage() {
               variant="secondary"
               size="sm"
               icon={<RotateCcw className="h-3.5 w-3.5" />}
-              onClick={() => void loadAll()}
+              onClick={() => {
+                setSaveBanner(null);
+                setExt(DEFAULT_EXTENDED_CONFIG);
+                void loadAll();
+              }}
             >
               Reset
             </Button>
@@ -312,7 +316,12 @@ export function SettingsPage() {
 
       {error && (
         <Card className="border-[var(--status-danger)]/40">
-          <CardContent className="py-3 text-xs text-[var(--status-danger)]">{error}</CardContent>
+          <CardContent className="flex items-center justify-between gap-3 py-3 text-xs text-[var(--status-danger)]">
+            <span>{error}</span>
+            <Button size="sm" variant="secondary" onClick={() => void loadAll()}>
+              Retry
+            </Button>
+          </CardContent>
         </Card>
       )}
 

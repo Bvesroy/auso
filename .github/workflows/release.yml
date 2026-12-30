@@ -21,39 +21,50 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Set up runtime
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-        node-version: ["22"]
-        cache: "pnpm"
+          node-version: "22"
+          cache: "pnpm"
 
       - name: Install dependencies
-        run: pnpm install
+        run: pnpm install --frozen-lockfile
 
-      - name: Build artifacts
-        run: pnpm run build
+      - name: Lint
+        run: pnpm run lint
 
-      - name: Test artifacts
+      - name: Test
         run: pnpm run test
 
+      - name: Build
+        run: pnpm run build
 
-
-      - name: Generate checksums
+      - name: Package distribution and checksums
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          if compgen -G "*.tgz" > /dev/null; then
-            shasum -a 256 *.tgz > SHA256SUMS.txt || sha256sum *.tgz > SHA256SUMS.txt
-            cat SHA256SUMS.txt
-          else
-            echo "No artifacts matched *.tgz" >&2
-            exit 1
-          fi
+          tar -czf "auso-dist-${TAG}.tar.gz" dist
+          sha256sum "auso-dist-${TAG}.tar.gz" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish GitHub release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          gh release create "$TAG" \
-            --title "$TAG" \
-            --notes-file RELEASE_NOTES.md \
-            *.tgz SHA256SUMS.txt
+          if [ -f RELEASE_NOTES.md ]; then
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --notes-file RELEASE_NOTES.md \
+              "auso-dist-${TAG}.tar.gz" SHA256SUMS.txt
+          else
+            gh release create "$TAG" \
+              --title "$TAG" \
+              --generate-notes \
+              "auso-dist-${TAG}.tar.gz" SHA256SUMS.txt
+          fi
