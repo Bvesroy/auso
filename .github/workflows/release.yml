@@ -1,0 +1,59 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to release (e.g. v1.2.3)"
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Publish release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up runtime
+        uses: actions/setup-node@v4
+        with:
+        node-version: ["22"]
+        cache: "pnpm"
+
+      - name: Install dependencies
+        run: pnpm install
+
+      - name: Build artifacts
+        run: pnpm run build
+
+      - name: Test artifacts
+        run: pnpm run test
+
+
+
+      - name: Generate checksums
+        run: |
+          if compgen -G "*.tgz" > /dev/null; then
+            shasum -a 256 *.tgz > SHA256SUMS.txt || sha256sum *.tgz > SHA256SUMS.txt
+            cat SHA256SUMS.txt
+          else
+            echo "No artifacts matched *.tgz" >&2
+            exit 1
+          fi
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
+        run: |
+          gh release create "$TAG" \
+            --title "$TAG" \
+            --notes-file RELEASE_NOTES.md \
+            *.tgz SHA256SUMS.txt

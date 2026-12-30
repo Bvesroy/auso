@@ -1,0 +1,61 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 420" role="img" aria-labelledby="auso-arch-title auso-arch-desc">
+  <title id="auso-arch-title">AUSO Phase 1 Frontend Architecture</title>
+  <desc id="auso-arch-desc">Layered architecture of AUSO Command Centre: 27 workspace routes, reusable UI primitives, 19 service interfaces with mock adapters, and 29+ typed domain models.</desc>
+  <defs>
+    <style>
+      .bg { fill: #0f172a; }
+      .panel { fill: #1e293b; stroke: #334155; stroke-width: 1.5; rx: 10; }
+      .box { fill: #0f172a; stroke: #475569; stroke-width: 1.2; rx: 6; }
+      .accent { fill: #1d4ed8; fill-opacity: 0.18; stroke: #3b82f6; stroke-width: 1.5; rx: 8; }
+      .title { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; font-size: 16px; font-weight: 700; fill: #f8fafc; }
+      .heading { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; font-size: 12px; font-weight: 700; fill: #93c5fd; letter-spacing: 0.04em; }
+      .label { font-family: ui-sans-serif, system-ui, -apple-system, sans-serif; font-size: 12px; font-weight: 600; fill: #e2e8f0; }
+      .sub { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 10.5px; fill: #94a3b8; }
+      .arrow { stroke: #64748b; stroke-width: 1.5; fill: none; }
+    </style>
+  </defs>
+  <rect class="bg" width="920" height="420" rx="12" />
+  <text class="title" x="28" y="34">AUSO — Phase 1 Command Centre Architecture</text>
+  <text class="sub" x="28" y="52">React 19 • TypeScript • Tailwind CSS v4 • React Router v7 • Vitest</text>
+
+  <!-- Layer 1: App Shell & Workspaces -->
+  <rect class="panel" x="28" y="72" width="864" height="94" rx="10" />
+  <text class="heading" x="44" y="94">APPLICATION SHELL &amp; 27 WORKSPACES (src/components/layout, src/pages/*)</text>
+  <rect class="box" x="44" y="106" width="196" height="44" rx="6" />
+  <text class="label" x="56" y="125">Command &amp; Projects</text>
+  <text class="sub" x="56" y="141">Overview, Discovery, Profiles</text>
+
+  <rect class="box" x="256" y="106" width="196" height="44" rx="6" />
+  <text class="label" x="268" y="125">Strategy &amp; Creative</text>
+  <text class="sub" x="268" y="141">Campaigns, Stitch, Revisions</text>
+
+  <rect class="box" x="468" y="106" width="196" height="44" rx="6" />
+  <text class="label" x="480" y="125">Publishing &amp; Analytics</text>
+  <text class="sub" x="480" y="141">Calendar, UTM, Experiments</text>
+
+  <rect class="box" x="680" y="106" width="196" height="44" rx="6" />
+  <text class="label" x="692" y="125">Automation &amp; System</text>
+  <text class="sub" x="692" y="141">15 Agents, Logs, Policies</text>
+
+  <!-- Layer 2: UI Primitives & Service Boundary -->
+  <rect class="accent" x="28" y="186" width="420" height="92" rx="8" />
+  <text class="heading" x="44" y="208">DESIGN SYSTEM (src/components/ui/*)</text>
+  <text class="label" x="44" y="232">MetricCard • ProvenanceBadge • DataTable • DiffViewer</text>
+  <text class="sub" x="44" y="252">BarChart • LineChart • Sparkline • Modal • Drawer • Light/Dark</text>
+
+  <rect class="accent" x="472" y="186" width="420" height="92" rx="8" />
+  <text class="heading" x="488" y="208">19 SERVICE INTERFACES (src/types/services.ts)</text>
+  <text class="label" x="488" y="232">ServicesContext -&gt; createMockServices() (Phase 1)</text>
+  <text class="sub" x="488" y="252">ServiceResponse&lt;T&gt; { data, simulated, provenance, timestamp }</text>
+
+  <!-- Layer 3: Domain Contracts & Memory Boundaries -->
+  <rect class="panel" x="28" y="298" width="864" height="96" rx="10" />
+  <text class="heading" x="44" y="320">DOMAIN CONTRACTS &amp; SHARED MEMORY (src/types/domain.ts)</text>
+  <text class="label" x="44" y="344">29+ Typed Entities: Repository, ProjectProfile, Campaign, CreativeRevision, WritingRevision, Experiment, Agent</text>
+  <text class="sub" x="44" y="366">Memory Boundaries: ProjectMemory • BrandMemory • AudienceMemory • ContentMemory • LearningMemory</text>
+  <text class="sub" x="44" y="382">Strict Provenance Labels: live | demo | estimated | unavailable   •   Zero Secret Persistence in Browser</text>
+
+  <line class="arrow" x1="238" y1="166" x2="238" y2="186" />
+  <line class="arrow" x1="682" y1="166" x2="682" y2="186" />
+  <line class="arrow" x1="460" y1="278" x2="460" y2="298" />
+</svg>
